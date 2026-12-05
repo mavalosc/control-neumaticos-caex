@@ -1,6 +1,6 @@
 # Manual de uso · Control Predictivo de Neumáticos CAEX
 
-**Versión 1.0 · 24-10-2026 · Equipo 3, Ingeniería Digital USACH**
+**Versión 1.1 · 05-12-2026 (perfiles e inicio de sesión, PROP-13) · Equipo 3, Ingeniería Digital USACH**
 Aplicación: https://control-neumaticos-caex-frontend.vercel.app
 
 Este manual está escrito para cuatro lectores:
@@ -10,6 +10,7 @@ Este manual está escrito para cuatro lectores:
 | **Planificador de mantención de neumáticos** | [Primeros pasos](#primeros-pasos), [Tablero](#tablero), [Ficha](#ficha), [Agendar](#agendar), [Órdenes](#ordenes) |
 | **Operador del pórtico** | [Primeros pasos](#primeros-pasos), [Simulador del pórtico](#simulador) |
 | **Profesor y evaluadores** | [Para qué sirve](#para-que-sirve), [Para profesores y evaluadores](#evaluadores) |
+| **Administrador** | [Primeros pasos](#primeros-pasos), [Administración](#administracion) |
 | **Cualquier usuario con dudas** | [Indicadores](#indicadores), [Preguntas frecuentes](#preguntas-frecuentes), [Glosario](#glosario) |
 
 En cada pantalla de la aplicación, el botón **?** (abajo a la derecha) abre la sección de este manual que corresponde a esa pantalla.
@@ -45,10 +46,17 @@ Las zonas de 200 h y 500 h son **requisitos de planificación propuestos por el 
 ## 2. Primeros pasos
 
 1. Abra la aplicación en el navegador (Chrome, Edge o Firefox actualizados).
-2. **Ingrese su email** en la pantalla de inicio y pulse **Entrar**. Este dato sirve para que quede registrado quién emite, modifica o anula órdenes del taller y quién corrige la clasificación de un daño. Si prefiere no usar su email personal, puede escribir un código (por ejemplo, `p1@prueba.cl`).
-   - En la aplicación su email aparece **abreviado** (`ma***@usach.cl`), arriba a la derecha, en el historial de cada orden y en las correcciones de daño. El email completo solo lo ve el equipo del proyecto y se elimina el 31-12-2026.
-   - Para ingresar con otro email, pulse su usuario arriba a la derecha.
-   - La **Ayuda** se puede leer sin ingresar.
+2. **Inicie sesión** con el **usuario** y la **contraseña** que le entregó el administrador (por ejemplo, `tecnico01`) y pulse **Entrar**. Sin sesión no se ve ningún dato.
+   - Su usuario y su perfil aparecen arriba a la derecha (por ejemplo, *tecnico01 · Técnico*). Para **cerrar sesión**, púlselos.
+   - Su usuario queda registrado en cada orden que emita, modifique, anule o marque como ejecutada, y en cada corrección de daño.
+   - La **Ayuda** se puede leer sin iniciar sesión.
+   - **Perfiles:**
+
+     | Perfil | Usuarios | Qué puede hacer |
+     |---|---|---|
+     | Administrador | `admin` | Todo lo del técnico, más cuentas, contraseñas, quitar bloqueos e historial de todas las acciones |
+     | Técnico | `tecnico`, `planificador`, `despachador` | Ver todo, agendar el taller, modificar, anular y cerrar órdenes, corregir daños y registrar pasadas |
+     | Solo lectura | `ejecutivo`, `observador` | Ver todo, incluido el historial de cada orden; no hace cambios |
 3. Revise el **indicador de origen de datos**, arriba a la derecha:
    - **● Supabase** (verde): los datos vienen de la base y sus cambios se guardan.
    - **● cargando Supabase…** (ámbar): la pantalla dice *«Cargando datos…»* hasta que llegan los datos.
@@ -65,6 +73,7 @@ Las zonas de 200 h y 500 h son **requisitos de planificación propuestos por el 
 | Modelos (ícono de ampolleta) | `#/modelos` | Cómo se calcula el riesgo |
 | Ayuda (ícono de signo de interrogación) | `#/ayuda` | Este manual |
 | Simulador Pórtico | `#/sim` | Simular la pasada de un CAEX |
+| Admin (ícono de candado, solo administrador) | `#/admin` | Cuentas, neumáticos en edición e historial de todas las acciones |
 
 5. Otros controles: el ícono de luna cambia entre tema oscuro y claro; **↺ Reset** vuelve a leer los datos desde Supabase (en modo local restaura los datos de demostración).
 6. **Avisos:** cada confirmación o error aparece **al centro de la pantalla**, en un recuadro de color (verde: guardado; rojo: error o alerta; ámbar: guardado con riesgo aceptado; azul: información). Se cierra solo a los 5 segundos, con un clic o con la tecla **Esc**.
@@ -151,15 +160,36 @@ Debajo de las tarjetas aparece la **Predicción del modelo (Gradient Boosting)**
 
 Las causas muestran **qué variables pesan** en la predicción, **no prueban causalidad**. Si todavía no hay predicción para un neumático, aparece un aviso.
 
+### Editar un neumático: el botón «Editar»
+La ficha, **Agendar** y **Modificar orden** se abren en **solo lectura**. Para hacer cambios en un neumático, pulse **Editar** en la barra de color de arriba:
+- **Azul · «Editar»:** nadie lo está editando. Al pulsarlo, usted es la **única persona** que puede hacer cambios en ese neumático (barra verde *«Usted está editando»*). Los demás lo ven en solo lectura.
+- **Ámbar · «En edición por tecnico03»:** otra persona lo está editando. Puede pulsar **Solicitar edición**: a esa persona le aparece *«usted pide editar: Ceder / Seguir editando»*. Si cede, se guarda lo que ella tenía listo y usted pasa a editar. Si no responde en **2 minutos**, la solicitud vence; si es urgente, pida al administrador que libere el neumático.
+- **Gris · «Solo lectura: su perfil no hace cambios»:** su perfil es de lectura.
+- Al terminar, pulse **Terminar edición** o salga de la pantalla: el neumático queda libre para otros.
+- **Inactividad:** a los **5 minutos** sin acciones aparece *«¿Sigue editando?»*. Si no responde en **3 minutos**, se guarda lo que cumple las reglas (una modificación de orden o una corrección de daño con su motivo) y el neumático queda libre. Emitir, anular y marcar como ejecutada **no** se hacen solos: necesitan su confirmación.
+- **Sin conexión:** nada se guarda mientras no hay red y lo escrito sigue en pantalla. Si vuelve antes de 8 minutos, conserva el permiso; si no, el neumático queda libre y la app le avisa *«Perdió el permiso de edición»*, con su borrador todavía en pantalla.
+
 ### Corregir la clasificación de daño
-Si el modelo de visión se equivocó, en **Validación del Planificador (Industria 5.0)** elija el nivel correcto (**Sin daño**, **Leve**, **Moderado** o **Crítico**).
-- La corrección **se guarda de inmediato**, sin botón Guardar. Lo confirman un aviso al centro de la pantalla y un recuadro verde bajo los botones: *«Guardado: Crítico → Leve · hora · su usuario»*.
+Si el modelo de visión se equivocó, pulse **Editar** y, en **Validación del Planificador (Industria 5.0)**, elija el nivel correcto (**Sin daño**, **Leve**, **Moderado** o **Crítico**).
+- Elegir el nivel **no guarda**: escriba el **motivo** (obligatorio, de 3 a 500 caracteres) y pulse **Guardar corrección**. **Cancelar** descarta el cambio. Lo confirman un aviso al centro de la pantalla y un recuadro verde: *«Guardado: Crítico → Leve · hora · su usuario · motivo»*.
 - La corrección cambia **el nivel**, no lo que detectó la cámara: la **descripción** y la **confianza** siguen siendo las de la detección, y la ficha indica que el nivel lo corrigió el planificador.
-- Queda registrada con su fecha, como **validada por una persona** y a nombre de su email (abreviado en la aplicación). El juicio del planificador prevalece sobre la inteligencia artificial.
-- Cada clic queda en la auditoría: elija el nivel una sola vez, no lo use para probar.
+- Queda registrada con su fecha, su motivo, como **validada por una persona** y a nombre de su usuario. El juicio del planificador prevalece sobre la inteligencia artificial.
 
 ### Cuándo no se puede agendar
 Si el neumático está en **zona verde** y su daño es bajo, el botón **Agendar Intervención en Taller** aparece deshabilitado y la acción recomendada dice *«Neumático en condiciones óptimas para continuar operación»*.
+
+---
+
+<a id="administracion"></a>
+## Administración (solo el administrador)
+En **Admin** (`#/admin`):
+- **Cuentas:** usuario, perfil, permiso y último ingreso.
+  - **Cambiar perfil:** el permiso viene con el perfil. Para que un observador pueda escribir, cámbielo a Técnico, Planificador o Despachador; su **nombre de usuario cambia** con el perfil (por ejemplo, *observador04 pasa a ser tecnico11*) y la contraseña sigue igual. Un nombre ya usado no se vuelve a asignar. Entréguele el nombre nuevo.
+  - **Contraseña:** la app sugiere una (palabra sin tildes + 3 dígitos). Se muestra **una sola vez**: anótela y entréguela en persona.
+- **Neumáticos en edición:** quién edita qué y desde cuándo; **Quitar bloqueo** libera un neumático (lo no guardado se pierde).
+- **Historial de todas las acciones:** órdenes, correcciones de daño, cambios de cuentas y bloqueos quitados o cedidos, con filtros y descarga CSV.
+
+Todo cambio del administrador queda registrado a su nombre.
 
 ---
 

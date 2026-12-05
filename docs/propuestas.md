@@ -29,7 +29,8 @@
 | PROP-09 | Diseño de la prueba con usuarios y pauta de validación | **Publicada** (PR #10, 12-11-2026) | v1 | 12-11-2026 | 12-11-2026 |
 | PROP-10 | Resultados de la sesión 1 con usuario (P1) | **Publicada** (PR #12 y PR #13, 14-11-2026; PR #16, 21-11-2026) | v3 | 14-11-2026 | 14-11-2026 |
 | PROP-11 | Cambios de la app tras la sesión 1 con usuario | **Publicada** (PR #14, 14-11-2026, sin revisión previa de QA) · SQL partes 1 y 2 | v1 | 14-11-2026 | 14-11-2026 |
-| PROP-12 | Avance funcional robustecido (Semana 9) | **Aprobada** (23-11-2026) · implementada en `feature/prop-12-robustecimiento` · SQL parte 1 antes de fusionar, parte 2 después | v2 | 22-11-2026 | 23-11-2026 |
+| PROP-12 | Avance funcional robustecido (Semana 9) | **Publicada** (PR #17) · SQL partes 1 y 2 ejecutadas y verificadas (04-12-2026) | v2 | 22-11-2026 | 23-11-2026 |
+| PROP-13 | Perfiles de usuario, inicio de sesión y bloqueo de edición (Semana 10) | **Aprobada** (05-12-2026) · implementada en `feature/prop-13-perfiles-y-bloqueo` · revisa Héctor · SQL parte 1 antes de fusionar, parte 2 después | v1.1 | 05-12-2026 | 05-12-2026 |
 
 ---
 
@@ -162,7 +163,49 @@
 - **Verificación:** 9 pruebas de reglas (Node), 35 de pantalla con una base simulada (jsdom) y las 25 de PROP-11 sin regresiones; sintaxis verificada. **Falta:** la línea base de T2, T4 y las pruebas agregadas en el sitio publicado **antes** de fusionar, y todas las pruebas **después**.
 - **Historial:** 22-11-2026 · v1 tras leer el material del profesor; el consejo de 5 asesores descartó el plan de otra IA (pruebas marcadas «Aprobado» sin ejecutar) y recomendó probar antes y después. Presentación para el equipo (fuera del repositorio). 23-11-2026 · v2 con la revisión de un integrante: confirmó los 7 problemas de la v1 con su fuente, sumó 7 nuevos, ejecutó 3 de las 5 pruebas en el sitio y propuso registrar pantalla y base por separado y abrir las órdenes cerradas en solo lectura. Aprobada («aprobado el prop-12 v2») e implementada en la rama `feature/prop-12-robustecimiento`. En el mismo cambio se quitó una fila repetida y desactualizada de PROP-10 en la tabla de estado.
 
+## PROP-13 · Perfiles de usuario, inicio de sesión y bloqueo de edición (Semana 10)
+- **Qué pide el curso:** autenticación (quién eres) y autorización (qué puedes hacer) separadas; negar por defecto; permisos aplicados en 3 niveles (pantalla, servidor y base con RLS); matriz de permisos documentada; secretos fuera del código; y, para el MVP de la Semana 12, bloqueo pesimista: «el primero que entra escribe y los demás pueden leer no más».
+- **Problema hoy:** el «ingreso» de PROP-08 es un email escrito a mano, sin contraseña; cualquiera con el enlace lee y escribe, y el autor del historial lo pone la pantalla, no la base. Dos personas pueden editar el mismo neumático a la vez (R7).
+- **Qué cambia (v1):**
+  1. **Inicio de sesión real** con Supabase Auth (usuario y contraseña). El usuario escribe `tecnico01`; por dentro se usa un email ficticio `tecnico01@caex.local`, así no se envían correos (sin límite de envío ni confirmación). Nadie lee sin iniciar sesión.
+  2. **46 cuentas** creadas por el administrador con un script local: `admin` ×1; `tecnico01`–`10`, `planificador01`–`04`, `despachador01`–`08`; `ejecutivo01`–`03`, `observador01`–`20`. Contraseña: palabra en español + 3 dígitos, sin caracteres especiales. La lista se entrega en un archivo **fuera del repositorio**; nunca en el chat ni en GitHub.
+  3. **Tres perfiles:**
+
+     | Acción | Administrador | Técnico (técnico, planificador, despachador) | Lectura (ejecutivo, observador) |
+     |---|---|---|---|
+     | Ver tablero, camiones, neumáticos y órdenes | Sí | Sí | Sí |
+     | Leer el historial de anotaciones | Sí | Sí | Sí |
+     | Agendar, modificar, anular y ejecutar órdenes | Sí | Sí | No |
+     | Evaluar neumáticos y corregir daños | Sí | Sí | No |
+     | Pedir el permiso de edición a quien lo tiene | Sí | Sí | No |
+     | Quitar un bloqueo a la fuerza | Sí | No | No |
+     | Cambiar contraseñas y perfiles de las cuentas | Sí | No | No |
+     | Ver el historial de todas las acciones | Sí | No | No |
+
+     La matriz queda en `docs/permisos.md` y la base la aplica con RLS: sin sesión no hay acceso; el perfil se lee de una tabla que solo el administrador modifica.
+  4. **El autor lo pone la base,** desde la sesión, no la pantalla. Las mediciones guardadas no se modifican.
+  5. **Bloqueo de edición por neumático:** la pantalla se abre en solo lectura con un botón visible **«Editar»**; quien lo presiona primero es el único que escribe. Los demás ven «En edición por tecnico03 · última actividad 14:40». La base rechaza escrituras de quien no tiene el bloqueo.
+     - **Inactividad:** a los 5 min sin acciones pregunta «¿Sigues editando?»; si no responde en 3 min, guarda lo que cumple las reglas y libera el bloqueo.
+     - **Sin conexión:** el bloqueo vive en la base y vence a los 8 min de la última actividad. Si vuelve antes, sigue; si no, pasa a solo lectura, conserva el borrador en su navegador y se le avisa. Nada se pisa.
+     - **Pedir el permiso:** un Técnico o Administrador en solo lectura presiona «Solicitar edición»; quien edita ve «tecnico05 pide editar: Ceder / Seguir editando». Si cede, se guarda lo válido y el bloqueo pasa al solicitante. La solicitud vence a los **2 min**; entonces puede acudir al administrador.
+     - **Administrador:** puede quitar un bloqueo a la fuerza; queda en el historial.
+  6. **Panel de administración:** lista de cuentas, cambio de perfil y de contraseña, neumáticos en edición (con «Quitar bloqueo»). **(v1.1)** El permiso viene con el perfil: no se puede dar escritura a un observador; se le asigna un perfil con escritura y su nombre de usuario cambia con él, con registro (ej. `observador04` pasa a ser `tecnico11`). Un nombre usado no se reasigna. **(v1.1)** El cambio de contraseña lo hace una función de la base que verifica que quien la llama es administrador (en vez de una Edge Function): no requiere publicar otro servicio ni instalar la herramienta de Supabase; se declara como forma no oficial en el README.
+  7. **Historial unificado:** una vista con órdenes, daños y cambios de perfil, con filtros; el administrador ve todo.
+  8. **Corrección de daño con motivo y «Guardar»** (observación de QA en la prueba de la Semana 10): hoy se guarda sola al elegir.
+  9. **Corrección:** el botón «Sig ›» de Camiones no avanza de página (observación de QA).
+- **Lo que se toma y lo que no del análisis de otra IA (sem 10):** se toma la matriz en `docs/permisos.md`, negar por defecto, la identidad desde una fuente confiable, minimizar datos y mediciones inmutables. Se descarta: 6 perfiles, un servidor FastAPI con JWT propio, permisos por faena, acuse de alertas y exportación para gerencia.
+- **Archivos:** `src/index.html`, `src/db.js`, `src/manual.md`; `docs/migraciones/2026-12-05_PROP-13_perfiles_y_bloqueo.sql`, `docs/schema.sql`; `scripts/crear-cuentas.mjs` (local, usa la clave secreta de `.env`); `docs/permisos.md` (nuevo), `README.md`, `CHANGELOG.md`, `docs/bitacora-ia.md`, `docs/pruebas-rotura.md`; `tests/pantalla-prop13.test.js` (nuevo) y `tests/pantalla-prop12.test.js` (con sesión y bloqueo).
+- **Riesgos:**
+  - Al quitar el acceso sin sesión, la app publicada deja de funcionar hasta que se publique la nueva: el SQL que cierra el acceso va **después** de fusionar, como en PROP-12.
+  - La clave secreta (service_role) solo vive en `.env` local y en la configuración de Supabase; nunca en el código, el chat ni GitHub.
+  - Contraseñas simples: aceptable para un prototipo académico con datos simulados; se declara como limitación en el README.
+  - El cambio de contraseña escribe en `auth.users` desde una función de la base: si Supabase lo restringe, la alternativa es la Edge Function de la v1.
+- **Verificación:** `tests/pantalla-prop13.test.js` con una base simulada: 44 de 44 (ingreso, perfiles, Editar, solicitud rechazada, vencida y cedida, ceder guardando lo válido, inactividad a los 5 y 8 min, pérdida del permiso con el borrador en pantalla, corrección de daño con motivo, administración y paginación); PROP-12 sigue 35 de 35 y las reglas pasan. **Contra la base real (05-12-2026, tras la parte 1 y las 46 cuentas):** 22 de 22 por la API (ingreso; un solo editor; observador sin escritura ni por la API; daño sin la edición o sin motivo rechazado; solicitud y cesión; quitar bloqueo solo el administrador; cuentas e historial solo el administrador; cambio de contraseña: entra con la nueva y no con la anterior) y `src/db.js` con la librería real de Supabase (ingreso, carga, tomar, renovar y liberar). **Falta:** en el sitio, con 2 navegadores y 3 cuentas (una por perfil): un observador no puede escribir ni por la API; dos técnicos no editan a la vez; cortar la conexión y volver antes y después de 8 min.
+- **Decisiones del equipo (05-12-2026):** se aprueba («apruebo PROP-13»); entrega el **05-12-2026**; revisa Héctor (QA). Al cerrar por inactividad o al ceder solo se guardan cambios reversibles (modificar una orden, corregir un daño); emitir, anular y marcar como ejecutada esperan la confirmación de la persona.
+- **Historial:** 28-11 a 04-12-2026 · decisiones del propietario en conversación: cuentas generadas por el administrador; nadie lee sin sesión; bloqueo por neumático con botón «Editar» e inactividad de 5 + 3 min; historial unificado; motivo y «Guardar» en la corrección de daño; los tres perfiles leen el historial; solo se guarda lo que cumple las reglas; el administrador quita bloqueos, cambia contraseñas y perfiles; solicitud de edición con vencimiento de 2 min. 05-12-2026 · v1 redactada y aprobada; v1.1 con el ajuste del propietario (el permiso viene con el perfil y el nombre cambia con él, con registro) y el cambio de contraseña desde la base en vez de una Edge Function. Implementada el mismo día.
+
 ## Notas de publicación
+- **PR de PROP-13 (05-12-2026):** fusionado por el propietario del repositorio **sin la aprobación previa de Héctor (QA)**, por decisión del propietario, para ejecutar la parte 2 del SQL el día de la entrega. Antes de fusionar: parte 1 ejecutada y verificada, 46 cuentas creadas y 22 pruebas contra la base real. Héctor revisa el PR después.
 - **PR #6 (24-10-2026):** fusionado por el propietario del repositorio usando el **bypass** de la protección de `main`, sin la aprobación de un segundo revisor. Queda pendiente que Héctor (QA) deje su revisión en el PR para conservar la evidencia de revisión entre pares.
 - **Commit 43be34f (14-11-2026):** subido directo a `main` por el propietario del repositorio, saltando la regla que exige un PR con aprobación, para que el estado de PROP-10 se viera de inmediato antes de la exposición en clase. Solo cambia el estado de PROP-10 en este registro (de «en publicación» a «Publicada»). Se pidió a Héctor (QA) que lo revise después; queda pendiente su revisión para normalizar. Esta nota también se subió directo a `main`.
 - **PR #14 · PROP-11 (14-11-2026):** fusionado por el propietario del repositorio sin la aprobación previa de Héctor (QA), a pedido del equipo, para avanzar con la parte 2 del SQL. La parte 1 del SQL se ejecutó y verificó antes de fusionar (402 neumáticos con horas de uso; vista de daños abreviada). Se pidió a Héctor que revise el PR #14 y las partes 1 y 2 del SQL en conjunto.
