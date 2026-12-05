@@ -494,3 +494,17 @@ GRANT SELECT (id, medicion_id, neumatico_id, severidad, descripcion, confianza_i
 --   (detalles.ventana_id) se aplican a la orden en la misma transacción.
 -- trg_proteger_orden_cerrada (BEFORE UPDATE ON ordenes_trabajo): una orden anulada o ejecutada no cambia.
 -- Parte 2: sin política prototipo_actualizacion ni permiso UPDATE de anon sobre ordenes_trabajo.
+
+-- =============================================================================
+-- PROP-13 (05-12-2026): perfiles, inicio de sesión y bloqueo de edición por neumático
+-- Detalle, orden de ejecución y reversa en docs/migraciones/2026-12-05_PROP-13_perfiles_y_bloqueo.sql
+-- =============================================================================
+-- Tablas: perfiles (usuario, tipo, rol calculado), auditoria, bloqueos_neumatico, solicitudes_edicion;
+--         danos_neumaticos.motivo (chk_dano_motivo_largo: 3 a 500, REGLAS.motivo).
+-- Funciones: mi_usuario, mi_rol, puede_escribir, es_admin, correo_de_usuario, estado_bloqueo, tomar_bloqueo,
+--            renovar_bloqueo, liberar_bloqueo, forzar_liberacion, solicitar_edicion, estado_solicitud,
+--            solicitudes_pendientes, responder_solicitud, listar_cuentas, cambiar_perfil, cambiar_contrasena,
+--            listar_bloqueos, historial_unificado.
+-- Trigger trg_0_exigir_bloqueo (BEFORE INSERT en ordenes_trabajo, historial_ordenes y danos_neumaticos):
+--   con sesión exige el bloqueo vigente del neumático y pone el autor desde la sesión.
+-- Parte 2: sin acceso para la clave pública; lectura con sesión y escritura solo si puede_escribir().

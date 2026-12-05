@@ -1,5 +1,14 @@
 # Avances
 
+## v0.15 (05-12-2026) · PROP-13
+- [x] Inicio de sesión con usuario y contraseña (Supabase Auth); nadie lee datos sin sesión
+- [x] Tres perfiles: Administrador, Técnico (técnico, planificador, despachador) y Solo lectura (ejecutivo, observador); la base los verifica
+- [x] Bloqueo de edición por neumático con botón «Editar», aviso a los 5 min, cierre a los 8 min, solicitud de edición (2 min) y quitar bloqueo (administrador)
+- [x] Administración: cambio de perfil con nombre nuevo y registro, cambio de contraseña, neumáticos en edición e historial de todas las acciones
+- [x] Corrección de daño con motivo y «Guardar»; «Sig ›» de Camiones corregido
+- [x] Matriz de permisos en `docs/permisos.md`; pruebas de pantalla `tests/pantalla-prop13.test.js` (44 de 44)
+- [ ] SQL parte 1, cuentas, publicación y SQL parte 2
+
 ## v0.14 (23-11-2026) · PROP-12
 - [x] Guardado sin optimismo: el éxito aparece solo cuando la base confirma; «Guardando…» y sin doble envío
 - [x] Pantallas de carga y de error con Reintentar; sin cambio silencioso a modo local

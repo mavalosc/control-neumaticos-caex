@@ -24,6 +24,10 @@ function fallar() {
 }
 const DB = {
   activo: true, fijarUsuario() {},
+  // PROP-13: sesión de un técnico que ya tiene el permiso de edición del neumático que abre
+  async miPerfil() { return { usuario: "tecnico01", tipo: "tecnico", rol: "tecnico" }; },
+  async estadoBloqueo() { return { usuario: "tecnico01", mio: true, ultima_actividad: new Date().toISOString(), segundos_restantes: 480 }; },
+  async renovarBloqueo() { return this.estadoBloqueo(); }, async liberarBloqueo() {}, async solicitudesPendientes() { return []; },
   async cargar() {
     llamadas.push("cargar");
     if (modo === "lenta") await new Promise(r => { pendiente = r; });
@@ -47,25 +51,23 @@ const dom = new JSDOM(html, { runScripts: "dangerously", url: "http://localhost/
   beforeParse(win) {
     win.DB = DB; win.eval(reglasSrc);
     Object.defineProperty(win.navigator, "onLine", { get: () => !offline });
-    win.localStorage.setItem("caex_usuario_email", "prueba@prueba.cl");
   } });
 const w = dom.window;
 const $ = () => w.document.getElementById("app");
 const toast = () => w.document.getElementById("toast").textContent.trim();
-const ir = h => { w.location.hash = h; w.eval("route()"); };
+const ir = async h => { w.location.hash = h; w.eval("route()"); await espera(15); };   // espera la consulta del bloqueo
 
 (async () => {
   // usuario: si la clave del almacenamiento es otra, ingresar
   modo = "lenta";
   base = { orders: clon(w.eval("INITIAL_ORDERS")), windows: clon(w.eval("INITIAL_WINDOWS")) };
   await espera(30);
-  if (!w.eval("usuarioEmail")) { w.eval("ingresar('prueba@prueba.cl')"); }
   // A. Estado de carga
   ok(/Cargando datos/.test($().textContent), "A1 al abrir muestra «Cargando datos…» (antes: pantalla en blanco)");
   modo = "red"; pendiente(); await espera(40);
   ok(/No se pudo conectar con la base de datos/.test($().textContent) && /Reintentar/.test($().innerHTML), "A2 base caída al abrir: error con «Reintentar» (antes: modo local con éxitos falsos)");
   ok(w.eval("DB.activo") === true, "A3 no se cambia en silencio a modo local");
-  ir("#/o");
+  await ir("#/o");
   ok(/No se pudo conectar/.test($().textContent), "A4 ninguna pantalla muestra datos mientras la base no carga");
   modo = "ok"; await w.eval("iniciarDatos()");
   ok(w.eval("cargaInicial") === "lista" && /Órdenes de Trabajo/.test($().textContent), "A5 Reintentar con la base disponible carga los datos");
@@ -79,20 +81,20 @@ const ir = h => { w.location.hash = h; w.eval("route()"); };
   ok([...$().querySelectorAll("button")].some(b => b.textContent.trim() === "Ver"), "B3 órdenes cerradas tienen botón «Ver»");
 
   // C. Registro inexistente (T5) y orden cerrada
-  ir("#/e/ot-9999");
+  await ir("#/e/ot-9999");
   ok(/La orden ot-9999 no existe/.test($().textContent) && /Ir a Órdenes/.test($().textContent), "C1 T5 ot-9999: aviso «no existe» (antes: volvía sin mensaje)");
-  ir("#/a/NO-EXISTE");
+  await ir("#/a/NO-EXISTE");
   ok(/no existe/.test($().textContent) && /No se creó ninguna orden/.test($().textContent), "C2 agendar un neumático inexistente: aviso");
-  ir("#/n/NO-EXISTE");
+  await ir("#/n/NO-EXISTE");
   ok(/El neumático NO-EXISTE no existe/.test($().textContent), "C3 ficha inexistente: aviso");
-  ir("#/e/ot-0052");
+  await ir("#/e/ot-0052");
   ok(/Solo lectura/.test($().textContent) && !$().querySelector("textarea") && !/Guardar Modificaciones/.test($().textContent), "C4 orden cerrada por su dirección: solo lectura, sin formularios");
   ok(/Motivo del cierre/.test($().textContent), "C5 muestra el motivo del cierre y el historial");
 
   // D. Emitir: sin conexión (T4), doble clic (T2) y éxito confirmado
   const serial = w.eval("state.orders.length") && w.eval("getTires().find(t => t.h > 300).serial");
   const nAntes = w.eval("state.orders.length");
-  ir("#/a/" + serial);
+  await ir("#/a/" + serial);
   ok(!/ERP|SAP/.test($().textContent), "D1 Agendar no menciona un ERP");
   const win = w.eval("state.windows.find(x => x.libres > 0)");
   w.eval(`selectedWindowId=${win.id}; riesgoAceptado=true; renderSchedule('${serial}')`);
@@ -116,7 +118,7 @@ const ir = h => { w.location.hash = h; w.eval("route()"); };
 
   // E. Modificar: texto larguísimo (T3), campo vacío (T1), otra pestaña cerró la orden
   const id = w.eval("state.orders.find(o => o[10]==='programada')[0]");
-  ir("#/e/" + id);
+  await ir("#/e/" + id);
   const ta = w.document.getElementById("motivo-cambio");
   ta.value = "x".repeat(5000); ta.dispatchEvent(new w.Event("input"));
   ok(w.document.getElementById("btn-guardar-ot").disabled, "E1 T3 5.000 letras: Guardar deshabilitado (antes: habilitado y no guardaba)");
@@ -139,22 +141,23 @@ const ir = h => { w.location.hash = h; w.eval("route()"); };
   w.eval("editState.confirmingAnulacion=true; renderEditOrder('" + id + "')");
   await w.eval(`confirmarAnulacion('${id}')`);
   ok(llamadas.includes(`anular:${id}:Otro motivo: PRUEBA DE ROTURA`), "F2 anulación en una sola llamada con el motivo completo");
-  ir("#/e/" + id);
+  await ir("#/e/" + id);
   ok(/anulada/.test($().textContent) && /PRUEBA DE ROTURA/.test($().textContent) && /Solo lectura/.test($().textContent), "F3 la orden anulada queda en solo lectura con su motivo");
   const id2 = w.eval("state.orders.find(o => o[10]==='programada')[0]");
-  ir("#/e/" + id2);
+  await ir("#/e/" + id2);
   const te = w.document.getElementById("motivo-ejecucion"); te.value = "retiro hecho en turno A"; te.dispatchEvent(new w.Event("input"));
   ok(!w.document.getElementById("btn-ejecutar-ot").disabled, "F4 «Marcar como ejecutada» se habilita con la observación");
   await w.eval(`marcarEjecutada('${id2}')`);
-  ir("#/o");
+  await ir("#/o");
   const k2 = [...$().querySelectorAll(".text-3xl")].map(x => x.textContent.trim());
   ok(k2[1] === "2" && k2[2] === "2", "F5 contadores tras ejecutar y anular: " + k2.join(","));
 
   // G. Corrección de daño: el aviso llega después de la base
   modo = "red";
   const tz = w.eval("getTires().find(t => t.nivel > 0)");
-  ir("#/n/" + tz.serial);
-  await w.eval(`corregirClasificacion('${tz.serial}', ${tz.nivel === 1 ? 2 : 1})`);
+  await ir("#/n/" + tz.serial);
+  w.eval(`elegirNivelDano('${tz.serial}', ${tz.nivel === 1 ? 2 : 1}); danoBorrador['${tz.serial}'].motivo = 'prueba sin red'`);
+  await w.eval(`corregirClasificacion('${tz.serial}')`);
   ok(!/Corrección guardada/.test(toast()) && /Sin conexión/.test(toast()), "G1 corrección sin red: no dice «guardada»");
 
   console.log(fallas ? `\n${fallas} falla(s)` : "\nTodas las pruebas de PROP-12 pasan");

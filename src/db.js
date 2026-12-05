@@ -29,10 +29,67 @@
   const zonaDe = h => h == null ? "gris" : h < 200 ? "rojo" : h < 500 ? "amarillo" : "verde";
   const ACCION = { modificacion: "modificación de orden", anulacion: "orden anulada", ejecucion: "orden ejecutada" };
 
-  // PROP-08: email de quien opera; queda en historial_ordenes.autor. La app solo lo lee abreviado
-  // (vista_historial_ordenes); la columna completa no es legible con la clave pública.
+  // PROP-13: el autor lo pone la base desde la sesión (trigger exigir_bloqueo); este valor solo se
+  // envía por compatibilidad y la base lo reemplaza por el nombre de usuario de quien inició sesión.
   let autorActual = "planificador";
-  const fijarUsuario = email => { autorActual = email || "planificador"; };
+  const fijarUsuario = usuario => { autorActual = usuario || "planificador"; };
+
+  // --- PROP-13: inicio de sesión con usuario y contraseña (Supabase Auth) ---
+  // El usuario escribe «tecnico01»; la base entrega el email interno ficticio (@caex.local) para iniciar sesión.
+  const errorCredenciales = () => Object.assign(new Error("Usuario o contraseña incorrectos."), { code: "credenciales" });
+  async function ingresar(usuario, clave) {
+    const { data: email, error } = await cliente.rpc("correo_de_usuario", { p_usuario: String(usuario || "").trim().toLowerCase() });
+    if (error) revisar({ error });
+    if (!email) throw errorCredenciales();
+    const r = await cliente.auth.signInWithPassword({ email, password: clave });
+    if (r.error) {
+      if (r.error.status === 400 || /invalid/i.test(r.error.message)) throw errorCredenciales();
+      throw Object.assign(new Error(r.error.message), { code: r.error.status });
+    }
+    return miPerfil();
+  }
+  async function miPerfil() {
+    const { data } = await cliente.auth.getSession();
+    if (!data.session) return null;
+    const fila = revisar(await cliente.from("perfiles").select("usuario,tipo,rol").eq("user_id", data.session.user.id).maybeSingle());
+    if (fila) fijarUsuario(fila.usuario);
+    return fila;
+  }
+  async function salir() { await cliente.auth.signOut().catch(() => {}); }
+
+  // Al cerrar la pestaña no se puede esperar una respuesta: se avisa a la base con keepalive para liberar
+  // el bloqueo de inmediato (si falla, el bloqueo vence solo a los 8 minutos).
+  let token = null;
+  if (cliente) cliente.auth.onAuthStateChange((_evento, sesion) => { token = sesion ? sesion.access_token : null; });
+  function liberarAlCerrar(serial) {
+    if (!token || !idNeumatico[serial]) return;
+    fetch(`${cfg.SUPABASE_URL}/rest/v1/rpc/liberar_bloqueo`, { method: "POST", keepalive: true,
+      headers: { apikey: cfg.SUPABASE_ANON_KEY, Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_neumatico: idNeumatico[serial] }) }).catch(() => {});
+  }
+
+  // --- PROP-13: bloqueo de edición por neumático (funciones de la base; vence a los 8 min sin actividad) ---
+  const rpc = async (f, args = {}) => revisar(await cliente.rpc(f, args));
+  const nid = serial => {
+    if (!idNeumatico[serial]) throw Object.assign(new Error(`El neumático ${serial} no existe.`), { code: "no_existe" });
+    return { p_neumatico: idNeumatico[serial] };
+  };
+  const estadoBloqueo = serial => rpc("estado_bloqueo", nid(serial));
+  const tomarBloqueo = serial => rpc("tomar_bloqueo", nid(serial));
+  const renovarBloqueo = serial => rpc("renovar_bloqueo", nid(serial));
+  const liberarBloqueo = serial => rpc("liberar_bloqueo", nid(serial));
+  const forzarLiberacion = serial => rpc("forzar_liberacion", nid(serial));
+  const solicitarEdicion = serial => rpc("solicitar_edicion", nid(serial));
+  const estadoSolicitud = id => rpc("estado_solicitud", { p_id: id });
+  const solicitudesPendientes = () => rpc("solicitudes_pendientes");
+  const responderSolicitud = (id, ceder) => rpc("responder_solicitud", { p_id: id, p_ceder: ceder });
+
+  // --- PROP-13: administración (la base verifica que quien llama es administrador) ---
+  const listarCuentas = () => rpc("listar_cuentas");
+  const cambiarPerfil = (userId, tipo) => rpc("cambiar_perfil", { p_user: userId, p_tipo: tipo });
+  const cambiarContrasena = (userId, clave) => rpc("cambiar_contrasena", { p_user: userId, p_clave: clave });
+  const listarBloqueos = () => rpc("listar_bloqueos");
+  const historialUnificado = () => rpc("historial_unificado", { p_limite: 3000 });
 
   // PROP-12: el error conserva el código de Postgres para que la app lo traduzca a un mensaje propio
   function revisar({ data, error }) {
@@ -133,11 +190,13 @@
     await historial(codigo, "ejecucion", motivo);
   }
 
-  // PROP-11: la corrección conserva la descripción y la confianza de la detección; el autor es el email (PROP-08)
-  async function registrarDano(serial, nivel, descripcion, confianza) {
+  // PROP-11: la corrección conserva la descripción y la confianza de la detección.
+  // PROP-13: lleva motivo obligatorio; el validador lo pone la base desde la sesión.
+  async function registrarDano(serial, nivel, descripcion, confianza, motivo) {
     revisar(await cliente.from("danos_neumaticos").insert({
       neumatico_id: idNeumatico[serial], severidad: String(nivel), descripcion: nivel > 0 ? descripcion : "Sin daño",
-      confianza_ia: confianza == null ? 1 : confianza, validado_por_humano: true, usuario_validador: autorActual
+      confianza_ia: confianza == null ? 1 : confianza, validado_por_humano: true, usuario_validador: autorActual,
+      motivo: motivo || null
     }));
   }
 
@@ -222,5 +281,8 @@
     return { alertas: alertas.count, velocidad: velocidad.count, version, riesgo };
   }
 
-  window.DB = { activo: !!cliente, fijarUsuario, cargar, emitirOrden, modificarOrden, anularOrden, ejecutarOrden, registrarDano, registrarPasada, leerTabla, leerPredicciones, leerDatosReales };
+  window.DB = { activo: !!cliente, fijarUsuario, ingresar, miPerfil, salir, liberarAlCerrar,
+    estadoBloqueo, tomarBloqueo, renovarBloqueo, liberarBloqueo, forzarLiberacion,
+    solicitarEdicion, estadoSolicitud, solicitudesPendientes, responderSolicitud,
+    listarCuentas, cambiarPerfil, cambiarContrasena, listarBloqueos, historialUnificado, cargar, emitirOrden, modificarOrden, anularOrden, ejecutarOrden, registrarDano, registrarPasada, leerTabla, leerPredicciones, leerDatosReales };
 })();

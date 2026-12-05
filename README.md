@@ -21,6 +21,7 @@ Pórtico instrumentado que mide cada CAEX en tránsito, mantiene la historia dim
 | Ambiente integrado y datos (Semana 3) | ✅ GitHub (`dev` → `main` por Pull Request), Vercel con despliegue continuo y Supabase con [modelo de datos](docs/datos.md) |
 | Historias, BDD y wireframes (Semana 4) | ✅ [`docs/historias.md`](docs/historias.md) y [`docs/wireframes/`](docs/wireframes/README.md) |
 | Ética y sostenibilidad (Semana 6) | ✅ [`docs/etica.md`](docs/etica.md): impacto, datos personales, sesgo, accesibilidad WCAG 2.2 y matriz de riesgos |
+| Perfiles, inicio de sesión y bloqueo de edición (Semana 10) | ✅ [`docs/permisos.md`](docs/permisos.md): 3 perfiles, negar por defecto, permisos en pantalla, servidor y RLS, y un editor por neumático (PROP-13) |
 | Diseño de la prueba con usuarios (Semanas 7-8) | 🔄 [`docs/prueba-usuarios.md`](docs/prueba-usuarios.md) y [`docs/pauta-validacion.md`](docs/pauta-validacion.md); primera sesión hasta el 21-11-2026 |
 | Prueba de concepto (Semana 8) | 🔄 Método validado con datos sintéticos ([`docs/modelo.md`](docs/modelo.md)); falta integrarlo al prototipo y validarlo con datos reales |
 | MVP (Semana 12) | ⏳ Validación con planificadores reales |
@@ -38,6 +39,13 @@ Documentación de los avances del proyecto:
 
 Ingeniería Digital en Acción: Datos con IA, MVP · Unidad 1 · Equipo 3
 Universidad de Santiago de Chile
+
+## Limitaciones conocidas del MVP
+
+- **Datos de demostración:** la flota (67 CAEX, 402 neumáticos) y la telemetría del simulador son sintéticas; los datos reales de TPMS y velocidad están anonimizados y solo se leen.
+- **Cuentas del prototipo:** 46 cuentas con contraseñas simples (palabra + 3 dígitos), sin segundo factor ni recuperación por correo (los emails son internos y ficticios). El administrador cambia contraseñas desde la app con una función de la base que escribe en Supabase Auth, una forma no oficial elegida para no publicar otro servicio. Detalle en [`docs/permisos.md`](docs/permisos.md).
+- **Bloqueo de edición:** si se cierra la pestaña sin conexión, el neumático queda bloqueado hasta 8 minutos. El administrador puede liberarlo antes.
+- **Sin ERP conectado:** las órdenes viven solo en Supabase.
 
 ## Equipo
 
@@ -231,6 +239,8 @@ Pasos de configuración completos:
 1. **Base de Datos (Supabase):** en el SQL Editor del proyecto ejecutar, en orden:
    1. [`docs/schema.sql`](docs/schema.sql): tablas, enums, triggers de cupos, vista del tablero y políticas RLS.
    2. [`docs/seed.sql`](docs/seed.sql): flota de demostración (67 CAEX, 402 neumáticos, ventanas y órdenes). Reinicia los datos cada vez que se ejecuta.
+   3. Las migraciones de [`docs/migraciones/`](docs/migraciones/) en orden de fecha. La de PROP-13 (perfiles y bloqueo) tiene dos partes: la parte 1 antes de publicar la app y la parte 2 después.
+   4. **Cuentas (PROP-13):** con `SUPABASE_SERVICE_ROLE_KEY` en `.env`, ejecutar `node scripts/crear-cuentas.mjs`. Crea las 46 cuentas y escribe la lista con contraseñas **fuera del repositorio** (`../control-neumaticos-caex-privado/`). La app pide usuario y contraseña; sin sesión no muestra datos.
 
    Si se cambian los datos iniciales en `src/index.html`, regenerar el seed con `python scripts/generar_seed.py`.
 

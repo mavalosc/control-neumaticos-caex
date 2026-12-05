@@ -122,6 +122,8 @@
     .theme-transition {
       transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
     }
+    /* PROP-13: sin permiso de edición, los controles se ven y quedan deshabilitados */
+    fieldset[disabled] button, fieldset[disabled] textarea, fieldset[disabled] input, fieldset[disabled] select { opacity: .45; cursor: not-allowed; }
   </style>
 </head>
 <body class="h-full flex flex-col theme-transition text-slate-100 antialiased selection:bg-blue-600 selection:text-white">
@@ -176,11 +178,15 @@
           <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
           <span>Simulador Pórtico</span>
         </button>
+        <button id="nav-admin" onclick="navigate('#/admin')" class="hidden px-2.5 2xl:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all text-[var(--muted)] hover:text-[var(--ink)] items-center gap-1.5" title="Administración: cuentas, bloqueos e historial de todas las acciones">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+          <span class="hidden 2xl:inline">Admin</span>
+        </button>
       </nav>
 
       <!-- Right Actions: Theme Toggle & Reset Data -->
       <div class="flex items-center gap-2">
-        <button id="usuario-chip" onclick="cambiarUsuario()" class="hidden items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--ink)] text-xs font-mono transition-all" title="Usuario identificado · clic para cambiar de usuario" aria-label="Cambiar de usuario">
+        <button id="usuario-chip" onclick="cambiarUsuario()" class="hidden items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--ink)] text-xs font-mono transition-all" title="Sesión iniciada · clic para cerrar sesión" aria-label="Cerrar sesión">
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
           <span id="usuario-chip-texto"></span>
         </button>
@@ -430,6 +436,12 @@ const INITIAL_TRUCKS = [
       if ((e && e.hint === "orden_cerrada") || /no admite cambios/.test(m))
         return m.replace(/\.$/, "") + " (quizá la cerraron en otra pestaña o en otro equipo). Nada se guardó.";
       if (/cupos libres/i.test(m)) return "La ventana elegida se quedó sin cupos: otra orden la tomó. Nada se guardó; elija otra ventana.";
+      // PROP-13: permisos, bloqueo de edición y sesión
+      if (e && e.hint === "sin_bloqueo") return "No tiene el permiso de edición de este neumático (venció o lo tomó otra persona)." + nada + " Presione «Editar» o «Solicitar edición».";
+      if (e && e.hint === "sin_permiso") return m.replace(/\.$/, "") + "." + nada;
+      if (e && ["bloqueado", "bloqueo_perdido", "libre", "ya_es_mio", "solicitud_vencida", "perfil_invalido", "clave"].includes(e.hint)) return m;
+      if (e && e.code === "42501") return "Su perfil no tiene permiso para esta acción." + nada;
+      if (e && (e.code === "PGRST301" || /jwt|token is expired/i.test(m))) return "Su sesión venció: cierre sesión y vuelva a ingresar." + nada;
       if (e && e.code === "23505") return "Otra orden se emitió con el mismo número al mismo tiempo. Nada se guardó; la lista ya se actualizó, intente de nuevo.";
       if (e && e.code === "23514") {
         const r = REGLAS_CAEX.REGLAS[/justificacion/.test(m) ? "justificacion" : "motivo"];
@@ -438,6 +450,290 @@ const INITIAL_TRUCKS = [
       if (e && e.code === "no_existe") return m + " Nada se guardó.";
       return `No se pudo guardar (detalle técnico: ${m}).` + nada;
     }
+
+    // --- PROP-13: BLOQUEO DE EDICIÓN POR NEUMÁTICO ---
+    // Ficha, Agendar y Modificar orden de un neumático se abren en solo lectura con un botón «Editar»: quien lo
+    // presiona primero es el único que escribe; los demás ven quién edita. La base guarda el bloqueo y rechaza
+    // escrituras de quien no lo tiene. A los 5 min sin acciones se pregunta «¿Sigue editando?»; si no responde en
+    // 3 min, se guarda lo que cumple las reglas y se libera. Sin conexión, el bloqueo vence solo a los 8 min de la
+    // última actividad. Un Técnico o Administrador puede pedir la edición a quien la tiene (vence a los 2 min).
+    const INACTIVIDAD_MS = 5 * 60 * 1000, AVISO_MS = 3 * 60 * 1000, CONSULTA_MS = 10 * 1000, RENOVAR_MS = 60 * 1000;
+    const ED = { serial: null, info: null, mio: false, consultado: false, sinRed: false, ultimaAccion: Date.now(),
+                 ultimaRenovacion: 0, aviso: false, avisoHasta: 0, solicitud: null, pedido: null, timer: null };
+    const horaCorta = ms => new Date(ms).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" });
+
+    function reiniciarEdicion() {
+      if (ED.timer) clearInterval(ED.timer);
+      Object.assign(ED, { serial: null, info: null, mio: false, consultado: false, sinRed: false, aviso: false,
+                          solicitud: null, pedido: null, timer: null });
+      cerrarModalEdicion();
+    }
+
+    // Neumático de la pantalla actual (solo Ficha, Agendar y Modificar una orden programada)
+    function serialDeRuta() {
+      const [path, param] = (location.hash || "#/").replace("#", "").split("/").filter(Boolean);
+      if ((path === "n" || path === "a") && param) return ST(param) ? param : null;
+      if (path === "e" && param) { const o = state.orders.find(x => x[0] === param); return o && o[10] === "programada" ? o[2] : null; }
+      return null;
+    }
+
+    // ¿Puede escribir ahora en este neumático? Sin base (modo local) no hay bloqueos.
+    const puedeEditar = serial => puedeEscribir() && (!DB.activo || (ED.serial === serial && ED.mio));
+    function avisarSinEdicion() {
+      showToast(puedeEscribir() ? "Primero presione «Editar»: el neumático está en solo lectura." : "Su perfil es de solo lectura: no puede hacer cambios.", "warning");
+      return false;
+    }
+
+    function vigilarEdicion() {
+      if (!DB.activo || !perfil) return;
+      const serial = serialDeRuta();
+      if (ED.serial && ED.serial !== serial) {   // salió del neumático que miraba: si lo editaba, lo libera
+        const anterior = ED.serial, eraMio = ED.mio;
+        reiniciarEdicion();
+        if (eraMio) DB.liberarBloqueo(anterior).catch(() => {});
+      }
+      if (serial && ED.serial !== serial) {
+        ED.serial = serial;
+        ED.timer = setInterval(tickEdicion, CONSULTA_MS);
+        consultarBloqueo();
+      }
+    }
+
+    async function consultarBloqueo() {
+      const serial = ED.serial;
+      if (!serial) return;
+      let info;
+      try { info = await DB.estadoBloqueo(serial); }
+      catch (e) { ED.sinRed = true; dibujarBarra(); return; }
+      if (serial !== ED.serial) return;
+      const eraMio = ED.mio, antes = ED.consultado;
+      Object.assign(ED, { info, mio: !!(info && info.mio), consultado: true, sinRed: false });
+      if (!eraMio && ED.mio) Object.assign(ED, { ultimaAccion: Date.now(), ultimaRenovacion: Date.now(), aviso: false });   // recién recibido (cedido)
+      if (eraMio && !ED.mio) {
+        ED.aviso = false; ED.pedido = null; cerrarModalEdicion();
+        showToast("Perdió el permiso de edición de este neumático (venció sin conexión o lo liberó un administrador). Lo que escribió sigue en pantalla, sin guardar.", "warning");
+      }
+      if (eraMio !== ED.mio || !antes) redibujarPantalla(); else dibujarBarra();
+    }
+
+    async function tickEdicion() {
+      if (!ED.serial) return;
+      await consultarBloqueo();
+      if (ED.mio) {
+        const inactivo = Date.now() - ED.ultimaAccion;
+        if (inactivo >= INACTIVIDAD_MS + AVISO_MS) return terminarEdicion({ guardar: true, motivo: "inactividad" });
+        if (inactivo >= INACTIVIDAD_MS && !ED.aviso) {
+          ED.aviso = true; ED.avisoHasta = ED.ultimaAccion + INACTIVIDAD_MS + AVISO_MS; ED.pedido = null;
+          mostrarModalEdicion("aviso");
+        }
+        if (!ED.aviso && ED.ultimaAccion > ED.ultimaRenovacion && Date.now() - ED.ultimaRenovacion >= RENOVAR_MS) renovarEdicion();
+        if (!ED.aviso) revisarPedidos();
+        if (ED.pedido && Date.now() > ED.pedido.vence) { ED.pedido = null; cerrarModalEdicion(); }
+      }
+      if (ED.solicitud) revisarMiSolicitud();
+    }
+
+    async function renovarEdicion() {
+      try { ED.info = await DB.renovarBloqueo(ED.serial); ED.ultimaRenovacion = Date.now(); }
+      catch (e) { if (e.hint === "bloqueo_perdido") await consultarBloqueo(); }
+    }
+
+    async function tomarEdicion() {
+      if (!navigator.onLine) return showToast(mensajeError(new Error("Failed to fetch")), "danger");
+      try {
+        ED.info = await DB.tomarBloqueo(ED.serial);
+        Object.assign(ED, { mio: true, aviso: false, solicitud: null, ultimaAccion: Date.now(), ultimaRenovacion: Date.now() });
+        showToast("Usted está editando este neumático. Los demás lo ven en solo lectura hasta que termine.", "success");
+      } catch (e) {
+        showToast(mensajeError(e), "danger");
+        return consultarBloqueo();
+      }
+      redibujarPantalla();
+    }
+
+    // Guarda solo lo que cumple las reglas y se puede deshacer con otro cambio: una corrección de daño o una
+    // modificación de orden. Emitir, anular y marcar como ejecutada necesitan la confirmación de la persona.
+    async function guardarPendiente() {
+      const serial = ED.serial, hechos = [];
+      const d = danoBorrador[serial], t = ST(serial);
+      if (d && t && d.nivel !== t.nivel && !REGLAS_CAEX.validar("motivo", d.motivo)) {
+        if (await corregirClasificacion(serial, { sinRedibujar: true })) hechos.push("la corrección de daño");
+      }
+      if (editState) {
+        const o = state.orders.find(x => x[0] === editState.id);
+        if (o && o[2] === serial && o[10] === "programada" && !REGLAS_CAEX.validar("motivo", editState.motivo)) {
+          if (await guardarCambiosOrden(editState.id, { navegar: false })) hechos.push(`la modificación de la orden ${o[0]}`);
+        }
+      }
+      return hechos.join(" y ");
+    }
+
+    async function terminarEdicion({ guardar = false, motivo = "" } = {}) {
+      if (!ED.mio || !ED.serial) return;
+      const serial = ED.serial;
+      cerrarModalEdicion();
+      const guardado = guardar ? await guardarPendiente() : "";
+      try { await DB.liberarBloqueo(serial); } catch (e) { /* vence solo a los 8 min */ }
+      Object.assign(ED, { mio: false, aviso: false, pedido: null });
+      if (motivo === "inactividad")
+        showToast(`Edición cerrada por inactividad. ${guardado ? "Se guardó " + guardado + "." : "No había cambios válidos por guardar."} El neumático quedó libre.`, "warning");
+      else showToast("Terminó la edición: el neumático queda libre para otros.", "info");
+      await consultarBloqueo();
+      redibujarPantalla();
+    }
+
+    function sigoEditando() {
+      Object.assign(ED, { aviso: false, ultimaAccion: Date.now() });
+      cerrarModalEdicion();
+      renovarEdicion();
+    }
+
+    // Quien está en solo lectura pide la edición a quien la tiene
+    async function pedirEdicion() {
+      try {
+        const id = await DB.solicitarEdicion(ED.serial);
+        ED.solicitud = { id, titular: ED.info ? ED.info.usuario : "quien edita", vence: Date.now() + 120000 };
+        showToast(`Se pidió la edición a ${ED.solicitud.titular}. Tiene 2 minutos para responder.`, "info");
+      } catch (e) {
+        showToast(mensajeError(e), "danger");
+        await consultarBloqueo();
+      }
+      dibujarBarra();
+    }
+
+    async function revisarMiSolicitud() {
+      let r;
+      try { r = await DB.estadoSolicitud(ED.solicitud.id); } catch (e) { return; }
+      if (!r || r.estado === "pendiente") return dibujarBarra();
+      const quien = ED.solicitud.titular;
+      ED.solicitud = null;
+      if (r.estado === "cedida") {
+        Object.assign(ED, { ultimaAccion: Date.now(), ultimaRenovacion: Date.now() });
+        showToast(`${quien} le cedió la edición. Ahora usted edita este neumático.`, "success");
+        await consultarBloqueo();
+      } else if (r.estado === "rechazada") showToast(`${quien} sigue editando. Puede volver a pedirlo más tarde.`, "warning");
+      else showToast(`${quien} no respondió en 2 minutos. Si es urgente, pida al administrador que libere el neumático.`, "warning");
+      dibujarBarra();
+    }
+
+    // Quien edita recibe la solicitud: Ceder (guarda lo válido y pasa la edición) o Seguir editando
+    async function revisarPedidos() {
+      if (ED.pedido) return;
+      let lista;
+      try { lista = await DB.solicitudesPendientes(); } catch (e) { return; }
+      const p = (lista || []).find(x => x.serial === ED.serial);
+      if (p && ED.mio && !ED.aviso) { ED.pedido = { ...p, vence: Date.now() + p.segundos_restantes * 1000 }; mostrarModalEdicion("pedido"); }
+    }
+
+    async function responderPedido(ceder) {
+      const p = ED.pedido;
+      if (!p) return;
+      cerrarModalEdicion();
+      if (ceder) {
+        const guardado = await guardarPendiente();
+        try { await DB.responderSolicitud(p.id, true); }
+        catch (e) { ED.pedido = null; showToast(mensajeError(e), "danger"); return consultarBloqueo(); }
+        Object.assign(ED, { mio: false, pedido: null });
+        showToast(`Cedió la edición a ${p.solicitante}.${guardado ? " Se guardó " + guardado + "." : ""}`, "info");
+        await consultarBloqueo();
+        redibujarPantalla();
+      } else {
+        DB.responderSolicitud(p.id, false).catch(() => {});
+        Object.assign(ED, { pedido: null, ultimaAccion: Date.now() });
+        showToast(`Sigue editando; se le avisó a ${p.solicitante}.`, "info");
+      }
+    }
+
+    async function quitarBloqueo() {
+      const quien = ED.info ? ED.info.usuario : "otra persona";
+      if (!confirm(`¿Quitar a la fuerza la edición de ${quien}? Lo que no haya guardado se pierde. Queda registrado en el historial.`)) return;
+      try { await DB.forzarLiberacion(ED.serial); showToast(`Se quitó la edición a ${quien}. Ahora puede presionar «Editar».`, "info"); }
+      catch (e) { showToast(mensajeError(e), "danger"); }
+      await consultarBloqueo();
+    }
+
+    // Barra de edición: va arriba de Ficha, Agendar y Modificar orden
+    const barraEdicion = serial => DB.activo ? `<div id="barra-edicion" data-serial="${serial}">${contenidoBarra(serial)}</div>` : "";
+    function dibujarBarra() {
+      const el = document.getElementById("barra-edicion");
+      if (el && el.dataset.serial === ED.serial) el.innerHTML = contenidoBarra(ED.serial);
+    }
+    function contenidoBarra(serial) {
+      const caja = (color, icono, texto, botones = "") => `
+        <div role="status" aria-live="polite" class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-2xl border-2 ${color}">
+          <div class="text-sm text-[var(--ink)] flex items-start gap-2"><span aria-hidden="true">${icono}</span><span>${texto}</span></div>
+          <div class="flex flex-wrap gap-2 shrink-0">${botones}</div>
+        </div>`;
+      const boton = (accion, texto, clase) => `<button type="button" onclick="${accion}" class="px-4 py-2 rounded-xl text-sm font-bold ${clase}">${texto}</button>`;
+      const otro = ED.info && !ED.info.mio ? ED.info : null;
+      const enEdicion = otro ? `En edición por <strong>${tfEsc(otro.usuario)}</strong> · última actividad ${horaCorta(new Date(otro.ultima_actividad))}` : "";
+      if (!puedeEscribir())
+        return caja("border-slate-500/50 bg-slate-500/10", "👁️", `<strong>Solo lectura:</strong> su perfil no hace cambios.${otro ? " " + enEdicion + "." : ""}`);
+      if (ED.serial !== serial || !ED.consultado)
+        return caja("border-[var(--border)] bg-[var(--card)]", "⏳", "Consultando si alguien está editando este neumático…");
+      const red = ED.sinRed ? ` <span class="text-amber-500 font-semibold">Sin conexión: nada se guarda ahora.</span>` : "";
+      if (ED.mio)
+        return caja("border-emerald-500 bg-emerald-500/10", "✏️",
+          `<strong>Usted está editando este neumático.</strong> Los demás lo ven en solo lectura.${ED.sinRed ? ` <span class="text-amber-500 font-semibold">Sin conexión: nada se guarda; su permiso se conserva hasta las ${horaCorta(ED.ultimaRenovacion + 8 * 60000)}.</span>` : ""}`,
+          boton("terminarEdicion()", "Terminar edición", "bg-[var(--bg)] text-[var(--ink)] border border-[var(--border)] hover:bg-[var(--card-hover)]"));
+      if (otro) {
+        const pedir = ED.solicitud
+          ? `<span class="text-xs text-[var(--muted)] self-center">Esperando respuesta de ${tfEsc(ED.solicitud.titular)} (vence ${horaCorta(ED.solicitud.vence)})…</span>`
+          : boton("pedirEdicion()", "Solicitar edición", "bg-amber-600 hover:bg-amber-700 text-white");
+        return caja("border-amber-500 bg-amber-500/10", "🔒", `<strong>Solo lectura.</strong> ${enEdicion}.${red}`,
+          pedir + (esAdmin() ? boton("quitarBloqueo()", "Quitar bloqueo", "bg-rose-600 hover:bg-rose-700 text-white") : ""));
+      }
+      return caja("border-blue-500 bg-blue-500/10", "🔓", `<strong>Solo lectura.</strong> Para hacer cambios en este neumático presione «Editar»: mientras edite, nadie más podrá hacerlo.${red}`,
+        boton("tomarEdicion()", "Editar", "bg-blue-600 hover:bg-blue-700 text-white shadow-md px-6"));
+    }
+
+    // Vuelve a dibujar la pantalla del neumático sin perder lo escrito (queda en editState o danoBorrador)
+    function redibujarPantalla() {
+      const [path, param] = (location.hash || "#/").replace("#", "").split("/").filter(Boolean);
+      const y = window.scrollY;
+      if (path === "n" && param) renderTireDetail(param);
+      else if (path === "a" && param) renderSchedule(param);
+      else if (path === "e" && param) renderEditOrder(param);
+      else return;
+      window.scrollTo(0, y);
+    }
+
+    function mostrarModalEdicion(tipo) {
+      cerrarModalEdicion();
+      const m = document.createElement("div");
+      m.id = "modal-edicion";
+      m.className = "fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4";
+      m.setAttribute("role", "alertdialog");
+      m.setAttribute("aria-modal", "true");
+      const p = ED.pedido;
+      m.innerHTML = tipo === "aviso" ? `
+        <div class="max-w-md w-full bg-[var(--card)] border-2 border-amber-500 rounded-2xl p-6 space-y-4 shadow-2xl">
+          <h2 class="text-lg font-bold text-[var(--ink)]">¿Sigue editando ${tfEsc(ED.serial)}?</h2>
+          <p class="text-sm text-[var(--muted)]">No hay actividad hace 5 minutos. Si no responde antes de las <strong>${horaCorta(ED.avisoHasta)}</strong>, se guardará lo que cumpla las reglas y el neumático quedará libre para otros.</p>
+          <div class="flex gap-2 justify-end">
+            <button type="button" onclick="terminarEdicion({ guardar: true })" class="px-4 py-2 rounded-xl text-sm bg-[var(--bg)] text-[var(--ink)] border border-[var(--border)]">Terminar edición</button>
+            <button type="button" id="btn-sigo" onclick="sigoEditando()" class="px-4 py-2 rounded-xl text-sm font-bold bg-blue-600 hover:bg-blue-700 text-white">Sigo editando</button>
+          </div>
+        </div>` : `
+        <div class="max-w-md w-full bg-[var(--card)] border-2 border-blue-500 rounded-2xl p-6 space-y-4 shadow-2xl">
+          <h2 class="text-lg font-bold text-[var(--ink)]">${tfEsc(p.solicitante)} pide editar ${tfEsc(p.serial)}</h2>
+          <p class="text-sm text-[var(--muted)]">Si cede, se guarda lo que cumpla las reglas y ${tfEsc(p.solicitante)} pasa a editar; usted queda en solo lectura. La solicitud vence a las <strong>${horaCorta(p.vence)}</strong>.</p>
+          <div class="flex gap-2 justify-end">
+            <button type="button" onclick="responderPedido(false)" class="px-4 py-2 rounded-xl text-sm bg-[var(--bg)] text-[var(--ink)] border border-[var(--border)]">Seguir editando</button>
+            <button type="button" id="btn-ceder" onclick="responderPedido(true)" class="px-4 py-2 rounded-xl text-sm font-bold bg-blue-600 hover:bg-blue-700 text-white">Ceder</button>
+          </div>
+        </div>`;
+      document.body.appendChild(m);
+      setTimeout(() => document.getElementById(tipo === "aviso" ? "btn-sigo" : "btn-ceder")?.focus(), 0);
+    }
+    function cerrarModalEdicion() { document.getElementById("modal-edicion")?.remove(); }
+
+    // Actividad de quien edita (cuenta para los 5 minutos)
+    ["click", "keydown", "input", "touchstart"].forEach(ev => document.addEventListener(ev, () => {
+      if (ED.mio && !ED.aviso) ED.ultimaAccion = Date.now();
+    }, true));
+    window.addEventListener("online", () => { if (ED.serial) consultarBloqueo(); });
+    window.addEventListener("pagehide", () => { if (ED.mio && DB.liberarAlCerrar) DB.liberarAlCerrar(ED.serial); });
 
     // PROP-12: estado «no encontrado» con explicación, en vez de volver a otra pantalla sin decir nada
     function renderNoEncontrado(titulo, detalle, volverHash, volverTexto) {
@@ -623,7 +919,7 @@ const INITIAL_TRUCKS = [
     }
 
     function updateActiveNav(activeId) {
-      ["nav-tablero", "nav-camiones", "nav-ordenes", "nav-datos", "nav-modelos", "nav-ayuda", "nav-portico"].forEach(id => {
+      ["nav-tablero", "nav-camiones", "nav-ordenes", "nav-datos", "nav-modelos", "nav-ayuda", "nav-portico", "nav-admin"].forEach(id => {
         const btn = document.getElementById(id);
         if (!btn) return;
         if (id === activeId) {
@@ -1157,7 +1453,7 @@ const INITIAL_TRUCKS = [
               </select>
               <button onclick="if(trucksCurrentPage>1){trucksCurrentPage--; renderTrucks();}" ${trucksCurrentPage === 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-[var(--bg)] hover:bg-[var(--card-hover)] disabled:opacity-30 border border-[var(--border)] font-semibold">‹ Ant</button>
               <span class="font-mono">${trucksCurrentPage} / ${totalTruckPages}</span>
-              <button onclick="if(trucksCurrentPage<totalTruckPages){trucksCurrentPage++; renderTrucks();}" ${trucksCurrentPage === totalTruckPages ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-[var(--bg)] hover:bg-[var(--card-hover)] disabled:opacity-30 border border-[var(--border)] font-semibold">Sig ›</button>
+              <button onclick="if(trucksCurrentPage<${totalTruckPages}){trucksCurrentPage++; renderTrucks();}" ${trucksCurrentPage === totalTruckPages ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-[var(--bg)] hover:bg-[var(--card-hover)] disabled:opacity-30 border border-[var(--border)] font-semibold">Sig ›</button>
             </div>
           </div>
 
@@ -1290,7 +1586,7 @@ const INITIAL_TRUCKS = [
             <div class="flex items-center gap-1.5">
               <button onclick="if(trucksCurrentPage>1){trucksCurrentPage--; renderTrucks();}" ${trucksCurrentPage === 1 ? 'disabled' : ''} class="px-3 py-1.5 rounded-xl bg-[var(--bg)] hover:bg-[var(--card-hover)] disabled:opacity-30 border border-[var(--border)] font-semibold text-[var(--ink)]">‹ Anterior</button>
               <span class="px-3 py-1.5 font-mono text-[var(--ink)] font-bold">Página ${trucksCurrentPage} de ${totalTruckPages}</span>
-              <button onclick="if(trucksCurrentPage<totalTruckPages){trucksCurrentPage++; renderTrucks();}" ${trucksCurrentPage === totalTruckPages ? 'disabled' : ''} class="px-3 py-1.5 rounded-xl bg-[var(--bg)] hover:bg-[var(--card-hover)] disabled:opacity-30 border border-[var(--border)] font-semibold text-[var(--ink)]">Siguiente ›</button>
+              <button onclick="if(trucksCurrentPage<${totalTruckPages}){trucksCurrentPage++; renderTrucks();}" ${trucksCurrentPage === totalTruckPages ? 'disabled' : ''} class="px-3 py-1.5 rounded-xl bg-[var(--bg)] hover:bg-[var(--card-hover)] disabled:opacity-30 border border-[var(--border)] font-semibold text-[var(--ink)]">Siguiente ›</button>
             </div>
           </div>
 
@@ -1306,9 +1602,13 @@ const INITIAL_TRUCKS = [
 
       const z = zona(t.h);
       const isInterventionNeeded = z !== "verde" || t.nivel >= 2;
+      const ed = puedeEditar(t.serial);          // PROP-13: solo quien presionó «Editar» hace cambios
+      const borrador = danoBorrador[t.serial];
+      const nivelElegido = borrador ? borrador.nivel : t.nivel;
 
       $.innerHTML = `
         <div class="space-y-6">
+          ${barraEdicion(t.serial)}
           
           <!-- Botón Volver y Cabecera -->
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3 border-b border-[var(--border)]">
@@ -1331,7 +1631,7 @@ const INITIAL_TRUCKS = [
               ${renderZonePill(z)}
               ${renderBadge(t.nivel)}
               ${isInterventionNeeded ? `
-                <button onclick="navigate('#/a/${t.serial}')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-600/20 transition-all">
+                <button onclick="navigate('#/a/${t.serial}')" ${ed ? "" : 'disabled title="Presione «Editar» para agendar"'} class="disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-md shadow-blue-600/20 transition-all">
                   <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                   <span>Agendar Taller</span>
                 </button>
@@ -1506,18 +1806,29 @@ const INITIAL_TRUCKS = [
               <div class="border-t border-[var(--border)] pt-3">
                 <div class="text-xs font-semibold text-[var(--ink)] mb-1">Validación del Planificador (Industria 5.0):</div>
                 <p class="text-xs text-[var(--muted)] mb-2">El criterio humano del mantenedor tiene prioridad sobre la inferencia del modelo.</p>
+                <fieldset ${ed ? "" : "disabled"} class="contents">
                 <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   ${[0, 1, 2, 3].map(n => `
-                    <button onclick="corregirClasificacion('${t.serial}', ${n})" aria-pressed="${n === t.nivel}" class="px-2.5 py-1.5 rounded-xl text-xs font-medium border transition-all ${n === t.nivel ? 'bg-blue-600 text-white border-blue-500 shadow-md font-bold' : 'bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--ink)] border-[var(--border)]'}">
-                      ${DAMAGE_NAMES[n]}
+                    <button onclick="elegirNivelDano('${t.serial}', ${n})" aria-pressed="${n === nivelElegido}" class="px-2.5 py-1.5 rounded-xl text-xs font-medium border transition-all ${n === nivelElegido ? 'bg-blue-600 text-white border-blue-500 shadow-md font-bold' : n === t.nivel ? 'bg-[var(--bg)] text-[var(--ink)] border-blue-500 border-dashed' : 'bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--ink)] border-[var(--border)]'}">
+                      ${DAMAGE_NAMES[n]}${n === t.nivel && borrador ? " (actual)" : ""}
                     </button>
                   `).join("")}
                 </div>
-                ${ultimaCorreccion[t.serial] ? `
+                ${borrador ? `
+                  <div class="mt-3 p-3 rounded-xl border-2 border-blue-500/50 bg-blue-500/5 space-y-2">
+                    <div class="text-xs text-[var(--ink)]">Corrección: <strong>${DAMAGE_NAMES[t.nivel]} → ${DAMAGE_NAMES[borrador.nivel]}</strong>. Aún no se guarda.</div>
+                    ${campoTexto({ id: "motivo-dano", campo: "motivo", valor: borrador.motivo, etiqueta: "Motivo de la corrección (obligatorio, queda en la auditoría):", ayuda: "Ej: en terreno el corte no llega a la carcasa", alEscribir: `danoBorrador['${t.serial}'].motivo=this.value` })}
+                    <div class="flex gap-2">
+                      <button id="btn-guardar-dano" onclick="corregirClasificacion('${t.serial}')" ${REGLAS_CAEX.validar("motivo", borrador.motivo) ? "disabled" : ""} class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold">Guardar corrección</button>
+                      <button onclick="delete danoBorrador['${t.serial}']; renderTireDetail('${t.serial}')" class="px-4 py-2 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-[var(--ink)] text-xs">Cancelar</button>
+                    </div>
+                  </div>` : ""}
+                </fieldset>
+                ${borrador ? "" : ultimaCorreccion[t.serial] ? `
                   <div role="status" class="mt-2 p-2.5 rounded-xl bg-emerald-700 text-white text-xs font-semibold flex items-center gap-2">
                     <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
                     <span>Guardado: ${ultimaCorreccion[t.serial]}</span>
-                  </div>` : `<p class="mt-2 text-[11px] text-[var(--muted)]">Al elegir un nivel, la corrección se guarda de inmediato y queda en la auditoría con su email.</p>`}
+                  </div>` : `<p class="mt-2 text-[11px] text-[var(--muted)]">Elija el nivel correcto, escriba el motivo y presione «Guardar corrección». Queda en la auditoría a su nombre.</p>`}
               </div>
 
             </div>
@@ -1583,7 +1894,7 @@ const INITIAL_TRUCKS = [
             </div>
 
             <div class="w-full sm:w-auto flex items-center gap-3 shrink-0">
-              <button onclick="navigate('#/a/${t.serial}')" ${isInterventionNeeded ? '' : 'disabled'} class="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-sm px-6 py-3 rounded-xl shadow-lg shadow-blue-600/25 transition-all flex items-center justify-center gap-2">
+              <button onclick="navigate('#/a/${t.serial}')" ${isInterventionNeeded && ed ? '' : 'disabled'} class="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-sm px-6 py-3 rounded-xl shadow-lg shadow-blue-600/25 transition-all flex items-center justify-center gap-2">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
                 <span>Agendar Intervención en Taller</span>
               </button>
@@ -1626,12 +1937,33 @@ const INITIAL_TRUCKS = [
 
     // PROP-11 (hallazgos 5, 6 y 13): la corrección cambia el NIVEL, conserva la descripción y la confianza
     // de la detección, confirma el guardado junto a los botones y queda a nombre de quien la hizo.
+    // PROP-13 (observación de QA, Semana 10): elegir el nivel ya no guarda; se escribe el motivo y se presiona «Guardar».
     const ultimaCorreccion = {};
-    async function corregirClasificacion(serial, newLevel) {
+    const danoBorrador = {};   // serial -> { nivel, motivo } mientras no se guarda
+    function elegirNivelDano(serial, nivel) {
       const t = ST(serial);
       if (!t) return;
-      const prevLevel = t.nivel;
-      if (newLevel === prevLevel) return;
+      if (!puedeEditar(serial)) return avisarSinEdicion();
+      if (nivel === t.nivel) delete danoBorrador[serial];
+      else danoBorrador[serial] = { nivel, motivo: (danoBorrador[serial] || {}).motivo || "" };
+      const y = window.scrollY;
+      renderTireDetail(serial);
+      window.scrollTo(0, y);
+      if (danoBorrador[serial]) document.getElementById("motivo-dano")?.focus({ preventScroll: true });
+    }
+    function actualizarBotonDano() {
+      const b = document.getElementById("btn-guardar-dano"), el = document.getElementById("motivo-dano");
+      if (b && el && !guardando) b.disabled = !!REGLAS_CAEX.validar("motivo", el.value);
+    }
+    async function corregirClasificacion(serial, opciones = {}) {
+      const t = ST(serial), d = danoBorrador[serial];
+      if (!t || !d) return false;
+      if (!puedeEditar(serial)) return avisarSinEdicion();
+      const prevLevel = t.nivel, newLevel = d.nivel;
+      if (newLevel === prevLevel) { delete danoBorrador[serial]; return false; }
+      const motivo = (d.motivo || "").trim();
+      const errMotivo = REGLAS_CAEX.validar("motivo", motivo);
+      if (errMotivo) { showToast(errMotivo, "danger"); return false; }
       const key = t.cx.split("-")[1] + "-" + t.pos;
       state.deteccion = state.deteccion || {};
       if (!state.deteccion[key] && t.dmg[0] && !t.validado) state.deteccion[key] = [t.nivel, t.dmg[0].t, t.dmg[0].c];
@@ -1639,15 +1971,17 @@ const INITIAL_TRUCKS = [
       const desc = det ? det[1] : (t.dmg[0]?.t || "clasificado por el planificador");
       const conf = det ? det[2] : null;
       if (DB.activo) {
-        if (!(await guardarEnBase(() => DB.registrarDano(serial, newLevel, desc, conf)))) return;
+        if (!(await guardarEnBase(() => DB.registrarDano(serial, newLevel, desc, conf, motivo), "btn-guardar-dano"))) return false;
       } else {
         state.damages[key] = newLevel > 0 ? [newLevel, desc, conf ?? 1, true] : null;
         saveState();
       }
+      delete danoBorrador[serial];
       const hora = new Date().toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" });
-      ultimaCorreccion[serial] = `${DAMAGE_NAMES[prevLevel]} → ${DAMAGE_NAMES[newLevel]} · ${hora} · ${autorVisible()}`;
+      ultimaCorreccion[serial] = `${DAMAGE_NAMES[prevLevel]} → ${DAMAGE_NAMES[newLevel]} · ${hora} · ${autorVisible()} · motivo: ${motivo}`;
       showToast(`Corrección guardada: ${DAMAGE_NAMES[prevLevel]} → ${DAMAGE_NAMES[newLevel]}. Queda en la auditoría a nombre de ${autorVisible()}.`, "success");
-      renderTireDetail(serial);
+      if (!opciones.sinRedibujar) { const y = window.scrollY; renderTireDetail(serial); window.scrollTo(0, y); }
+      return true;
     }
 
     // --- PANTALLA 4: AGENDAR INTERVENCIÓN EN TALLER ---
@@ -1662,10 +1996,12 @@ const INITIAL_TRUCKS = [
       const selectedWin = state.windows.find(w => w.id === selectedWindowId);
       const tardia = !!selectedWin && !(selectedWin.en < t.h);
       const hayOportuna = state.windows.some(w => w.libres > 0 && w.en < t.h);
-      const puedeEmitir = !!selectedWin && (!tardia || riesgoAceptado);
+      const ed = puedeEditar(serial);
+      const puedeEmitir = ed && !!selectedWin && (!tardia || riesgoAceptado);
 
       $.innerHTML = `
         <div class="max-w-3xl mx-auto space-y-6">
+          ${barraEdicion(serial)}
           <div class="flex items-center gap-3 pb-3 border-b border-[var(--border)]">
             <button onclick="navigate('#/n/${serial}')" class="p-2 rounded-xl bg-[var(--card)] hover:bg-[var(--card-hover)] border border-[var(--border)] text-[var(--ink)]">
               <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
@@ -1683,6 +2019,7 @@ const INITIAL_TRUCKS = [
               <button type="button" onclick="notificarDespacho('${t.cx}', '${serial}')" class="px-3 py-1.5 rounded-lg bg-white text-rose-700 text-xs font-bold">Avisar a despacho para sacar el ${t.cx} del ciclo</button>
             </div>`}
 
+          <fieldset ${ed ? "" : "disabled"} class="contents">
           <!-- Selección de Ventana de Taller -->
           <div class="space-y-3">
             <div class="text-sm font-semibold text-[var(--ink)]">Selecciona una Ventana Disponible en el Taller de Neumáticos:</div>
@@ -1751,6 +2088,7 @@ const INITIAL_TRUCKS = [
               <span>${tardia ? "Confirmar con riesgo aceptado y emitir orden" : "Confirmar y emitir orden"}</span>
             </button>
           </div>
+          </fieldset>
 
         </div>
       `;
@@ -1760,6 +2098,7 @@ const INITIAL_TRUCKS = [
       const t = ST(serial);
       const w = state.windows.find(x => x.id === selectedWindowId);
       if (!t || !w) return;
+      if (!puedeEditar(serial)) return avisarSinEdicion();
       const tardia = !(w.en < t.h);
       if (tardia && !riesgoAceptado) { showToast("Debe confirmar el riesgo: la ventana llega después del umbral.", "danger"); return; }
 
@@ -1990,6 +2329,7 @@ const INITIAL_TRUCKS = [
       el.classList.toggle("border-rose-500", !!err);
       el.classList.toggle("border-[var(--border)]", !err);
       actualizarBotonesOT();
+      actualizarBotonDano();
     }
 
     const motivoAnulacionFinal = () => editState.motivoAnulacion === "Otro motivo"
@@ -2083,7 +2423,9 @@ const INITIAL_TRUCKS = [
               <p class="text-xs text-[var(--muted)] font-mono">${o[2]} · Emitida: ${o[1]}</p>
             </div>
           </div>
+          ${barraEdicion(o[2])}
 
+          <fieldset ${puedeEditar(o[2]) ? "" : "disabled"} class="contents">
           <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
 
             <!-- Reasignar ventana -->
@@ -2178,6 +2520,7 @@ const INITIAL_TRUCKS = [
             </div>
 
           </div>
+          </fieldset>
         </div>
       `;
     }
@@ -2185,9 +2528,10 @@ const INITIAL_TRUCKS = [
     // Aviso común después de que la base confirmó
     const dondeGuardado = () => DB.activo ? "guardado en la base" : "guardado en este navegador (modo local)";
 
-    async function guardarCambiosOrden(orderId) {
+    async function guardarCambiosOrden(orderId, opciones = {}) {
       const o = state.orders.find(x => x[0] === orderId);
-      if (!o || !editState) return;
+      if (!o || !editState) return false;
+      if (!puedeEditar(o[2])) return avisarSinEdicion();
 
       const nowStr = new Date().toLocaleString("es-CL", { dateStyle: "short", timeStyle: "short" });
       const curWin = state.windows.find(w => w.dia === o[5] && w.turno === o[6]);
@@ -2196,16 +2540,16 @@ const INITIAL_TRUCKS = [
       const cambiaVentana = !!(newWin && (!curWin || curWin.id !== newWin.id));
       const motivo = (editState.motivo || "").trim();
       const errMotivo = REGLAS_CAEX.validar("motivo", motivo);
-      if (errMotivo) { showToast(errMotivo, "danger"); return; }
+      if (errMotivo) { showToast(errMotivo, "danger"); return false; }
       const tt = ST(o[2]);
       const tardia = !!(cambiaVentana && tt && !(newWin.en < tt.h));
-      if (tardia && !editState.riesgoAceptado) { showToast("Debe confirmar el riesgo: la nueva ventana llega después del umbral.", "danger"); return; }
+      if (tardia && !editState.riesgoAceptado) { showToast("Debe confirmar el riesgo: la nueva ventana llega después del umbral.", "danger"); return false; }
       const motivoFinal = tardia ? `${motivo} · RIESGO ACEPTADO: la ventana llega ${newWin.en - tt.h} h después del umbral` : motivo;
-      if (REGLAS_CAEX.validar("motivo", motivoFinal)) { showToast(REGLAS_CAEX.validar("motivo", motivoFinal), "danger"); return; }
+      if (REGLAS_CAEX.validar("motivo", motivoFinal)) { showToast(REGLAS_CAEX.validar("motivo", motivoFinal), "danger"); return false; }
 
       if (DB.activo) {
         const ok = await guardarEnBase(() => DB.modificarOrden(orderId, { ventanaId: cambiaVentana ? newWin.id : null, motivo: motivoFinal }), "btn-guardar-ot");
-        if (!ok) return;
+        if (!ok) return false;
       } else {
         if (cambiaVentana) {
           if (curWin) curWin.libres++;
@@ -2218,7 +2562,8 @@ const INITIAL_TRUCKS = [
       }
       editState = null;
       showToast(tardia ? `Orden ${orderId} reprogramada con riesgo aceptado (${dondeGuardado()}): llega ${newWin.en - tt.h} h tarde.` : `Orden ${orderId} actualizada: cambio ${dondeGuardado()}.`, tardia ? "warning" : "success");
-      navigate("#/o");
+      if (opciones.navegar !== false) navigate("#/o");
+      return true;
     }
 
     // Anular y marcar como ejecutada: una sola escritura (el evento del historial) que la base aplica a la orden
@@ -2226,6 +2571,7 @@ const INITIAL_TRUCKS = [
       const o = state.orders.find(x => x[0] === orderId);
       if (!o || !editState) return;
       const anular = tipo === "anulada";
+      if (!puedeEditar(o[2])) return avisarSinEdicion();
       if (anular && !anulacionValida()) { showToast(REGLAS_CAEX.validar("detalleAnulacion", editState.detalleAnulacion) || "Elija un motivo de anulación.", "danger"); return; }
       const motivo = anular ? motivoAnulacionFinal() : editState.motivoEjecucion.trim();
       const errMotivo = REGLAS_CAEX.validar("motivo", motivo);
@@ -2943,6 +3289,7 @@ const INITIAL_TRUCKS = [
     }
 
     function ejecutarPasadaPortico() {
+      if (!puedeEscribir()) { showToast("Su perfil es de solo lectura: no puede registrar pasadas.", "warning"); return; }
       isSimulating = true;
       // cada pasada genera lecturas nuevas de TPMS, carga y velocidad
       state.simPasadas = { ...(state.simPasadas || {}), [simSelectedTruck]: ((state.simPasadas || {})[simSelectedTruck] || 0) + 1 };
@@ -3369,7 +3716,7 @@ const INITIAL_TRUCKS = [
     // --- PANTALLA 10: AYUDA (MANUAL DE USO) ---
     // El manual se escribe una sola vez en src/manual.md y se muestra aquí; también se lee en GitHub y en PDF.
     const AYUDA_POR_PANTALLA = { "": "tablero", c: "camiones", n: "ficha", a: "agendar", o: "ordenes", e: "modificar",
-                                 sim: "simulador", datos: "datos", modelos: "modelos" };
+                                 sim: "simulador", datos: "datos", modelos: "modelos", admin: "administracion" };
     let manualHTML = null;
 
     function abrirAyudaContextual() {
@@ -3429,64 +3776,280 @@ const INITIAL_TRUCKS = [
       }
     }
 
-    // --- PANTALLA DE INICIO: IDENTIFICACIÓN POR EMAIL (PROP-08) ---
-    // No es una contraseña ni verifica identidad: deja registrado quién emite, modifica o anula órdenes.
-    const USUARIO_KEY = "caex_usuario_email";
-    const EMAIL_VALIDO = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-    let usuarioEmail = null;
-    try { usuarioEmail = localStorage.getItem(USUARIO_KEY); } catch (e) { /* almacenamiento bloqueado: se pide en cada visita */ }
-    const abreviarEmail = e => e && e.indexOf("@") > 1 ? e.slice(0, 2) + "***@" + e.split("@")[1] : (e || "planificador");
-    const autorVisible = () => abreviarEmail(usuarioEmail);
+    // --- PANTALLA 9 (PROP-13): ADMINISTRACIÓN · CUENTAS, BLOQUEOS E HISTORIAL DE TODAS LAS ACCIONES ---
+    // El permiso se deduce del perfil: para dar escritura a un observador se le cambia el perfil, y su nombre
+    // de usuario cambia con él (ej. observador04 pasa a ser tecnico11). Todo queda en el historial.
+    const TIPOS_CUENTA = [
+      ["tecnico", "Técnico", "escritura"], ["planificador", "Planificador", "escritura"], ["despachador", "Despachador", "escritura"],
+      ["ejecutivo", "Ejecutivo", "lectura"], ["observador", "Observador", "lectura"]
+    ];
+    const NOMBRE_TIPO = Object.fromEntries([["administrador", "Administrador"], ...TIPOS_CUENTA.map(t => [t[0], t[1]])]);
+    const ADM = { cargado: false, cargando: false, error: "", cuentas: [], bloqueos: [], historial: [], buscar: "", filtroTipo: "Todos",
+                  buscarHist: "", edicion: null, claveNueva: null };
+    const PALABRAS_CLAVE = ["arena", "bosque", "cerro", "cobre", "delta", "faena", "granito", "hierro", "lago", "marea", "nube", "piedra",
+      "roca", "salar", "torre", "valle", "viento", "cumbre", "camino", "puente", "llano", "pampa", "monte", "lluvia", "trueno", "brisa",
+      "cometa", "estrella", "luna", "planeta", "plata", "bronce", "acero", "cuarzo", "sendero", "ladera", "glaciar", "trigo", "olivo", "roble"];
+    function sugerirClave() {
+      const r = new Uint32Array(2);
+      crypto.getRandomValues(r);
+      return PALABRAS_CLAVE[r[0] % PALABRAS_CLAVE.length] + (100 + (r[1] % 900));
+    }
+    const fechaHoraLocal = ts => ts ? new Date(ts).toLocaleString("es-CL", { dateStyle: "short", timeStyle: "short" }) : "nunca";
+
+    async function cargarAdmin() {
+      ADM.cargando = true; ADM.error = "";
+      try {
+        const [cuentas, bloqueos, historial] = await Promise.all([DB.listarCuentas(), DB.listarBloqueos(), DB.historialUnificado()]);
+        Object.assign(ADM, { cuentas: cuentas || [], bloqueos: bloqueos || [], historial: historial || [], cargado: true });
+      } catch (e) { ADM.error = mensajeError(e); }
+      ADM.cargando = false;
+      if (location.hash.startsWith("#/admin")) renderAdmin();
+    }
+
+    // Nombre que tendría la cuenta con el perfil nuevo (la base lo confirma al guardar)
+    function nombrePropuesto(tipo) {
+      const usados = ADM.cuentas.map(c => c.usuario).concat(ADM.historial.filter(h => h.accion === "cambio perfil").map(h => h.detalle))
+        .join(" ").match(new RegExp("(?:^|\\s)" + tipo + "(\\d+)", "g")) || [];
+      const max = Math.max(0, ...usados.map(x => +x.replace(/\D/g, "")));
+      return tipo + String(max + 1).padStart(2, "0");
+    }
+
+    async function guardarPerfilCuenta(userId) {
+      const c = ADM.cuentas.find(x => x.user_id === userId), tipo = ADM.edicion && ADM.edicion.tipo;
+      if (!c || !tipo) return;
+      if (!confirm(`${c.usuario} pasará a ser ${nombrePropuesto(tipo)} (${NOMBRE_TIPO[tipo]}). La contraseña no cambia. Queda registrado. ¿Continuar?`)) return;
+      try {
+        const nuevo = await DB.cambiarPerfil(userId, tipo);
+        showToast(`${c.usuario} pasa a ser ${nuevo}. Entréguele el nuevo nombre de usuario; la contraseña es la misma.`, "success");
+        ADM.edicion = null;
+      } catch (e) { showToast(mensajeError(e), "danger"); }
+      await cargarAdmin();
+    }
+
+    async function guardarClaveCuenta(userId) {
+      const c = ADM.cuentas.find(x => x.user_id === userId), clave = (ADM.edicion && ADM.edicion.clave || "").trim();
+      if (!c) return;
+      if (!/^[A-Za-z]{4,20}[0-9]{3}$/.test(clave)) return showToast("La contraseña debe ser una palabra (4 a 20 letras, sin tildes ni ñ) seguida de 3 dígitos, por ejemplo: cobre482.", "danger");
+      try {
+        await DB.cambiarContrasena(userId, clave);
+        ADM.claveNueva = { usuario: c.usuario, clave };
+        ADM.edicion = null;
+        showToast(`Contraseña de ${c.usuario} cambiada.`, "success");
+      } catch (e) { showToast(mensajeError(e), "danger"); }
+      await cargarAdmin();
+    }
+
+    async function quitarBloqueoAdmin(serial) {
+      const b = ADM.bloqueos.find(x => x.serial === serial);
+      if (!b || !confirm(`¿Quitar a la fuerza la edición de ${b.usuario} sobre ${serial}? Lo que no haya guardado se pierde. Queda registrado.`)) return;
+      try { await DB.forzarLiberacion(serial); showToast(`Se liberó ${serial}.`, "info"); }
+      catch (e) { showToast(mensajeError(e), "danger"); }
+      await cargarAdmin();
+    }
+
+    function descargarHistorialAdmin() {
+      const filas = historialFiltrado();
+      const csv = "﻿fecha;autor;tipo;accion;objeto;detalle\r\n" + filas.map(h =>
+        [fechaHoraLocal(h.fecha), h.autor, h.tipo, h.accion, h.objeto, h.detalle].map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(";")).join("\r\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+      a.download = `historial-acciones-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+    }
+
+    function historialFiltrado() {
+      const q = ADM.buscarHist.trim().toLowerCase();
+      return ADM.historial.filter(h => (ADM.filtroTipo === "Todos" || h.tipo === ADM.filtroTipo) &&
+        (!q || [h.autor, h.accion, h.objeto, h.detalle].join(" ").toLowerCase().includes(q)));
+    }
+
+    function renderAdmin() {
+      updateActiveNav("nav-admin");
+      if (!ADM.cargado && !ADM.cargando && !ADM.error) cargarAdmin();
+      const q = ADM.buscar.trim().toLowerCase();
+      const cuentas = ADM.cuentas.filter(c => !q || c.usuario.includes(q) || (NOMBRE_TIPO[c.tipo] || "").toLowerCase().includes(q));
+      const hist = historialFiltrado();
+      const insignia = rol => rol === "administrador" ? "bg-violet-500/15 text-violet-400 border-violet-500/30"
+        : rol === "tecnico" ? "bg-blue-500/15 text-blue-400 border-blue-500/30" : "bg-slate-500/15 text-slate-400 border-slate-500/30";
+      const filaCuenta = c => {
+        const ed = ADM.edicion && ADM.edicion.userId === c.user_id ? ADM.edicion : null;
+        const acciones = c.tipo === "administrador" ? `<button onclick="ADM.edicion={userId:'${c.user_id}', modo:'clave', clave:sugerirClave()}; renderAdmin()" class="px-2.5 py-1 rounded-lg text-xs border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--card-hover)]">Contraseña</button>`
+          : `<button onclick="ADM.edicion={userId:'${c.user_id}', modo:'perfil', tipo:''}; renderAdmin()" class="px-2.5 py-1 rounded-lg text-xs border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--card-hover)]">Cambiar perfil</button>
+             <button onclick="ADM.edicion={userId:'${c.user_id}', modo:'clave', clave:sugerirClave()}; renderAdmin()" class="px-2.5 py-1 rounded-lg text-xs border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--card-hover)]">Contraseña</button>`;
+        const panel = !ed ? "" : ed.modo === "perfil" ? `
+          <tr><td colspan="5" class="px-3 pb-3"><div class="p-3 rounded-xl bg-[var(--bg)] border border-blue-500/40 space-y-2 text-xs">
+            <div class="font-semibold text-[var(--ink)]">Nuevo perfil para ${c.usuario}: el permiso viene con el perfil y el nombre de usuario cambia.</div>
+            <div class="flex flex-wrap gap-1.5">${TIPOS_CUENTA.filter(t => t[0] !== c.tipo).map(([k, n, p]) => `
+              <button onclick="ADM.edicion.tipo='${k}'; renderAdmin()" class="px-2.5 py-1 rounded-lg border ${ed.tipo === k ? "bg-blue-600 text-white border-blue-600" : "bg-[var(--card)] text-[var(--muted)] border-[var(--border)]"}">${n} · ${p}</button>`).join("")}</div>
+            ${ed.tipo ? `<div class="text-[var(--ink)]">Resultado: <strong class="font-mono">${c.usuario}</strong> pasa a ser <strong class="font-mono">${nombrePropuesto(ed.tipo)}</strong> (${TIPOS_CUENTA.find(t => t[0] === ed.tipo)[2]}).</div>` : ""}
+            <div class="flex gap-2"><button onclick="guardarPerfilCuenta('${c.user_id}')" ${ed.tipo ? "" : "disabled"} class="px-3 py-1.5 rounded-lg bg-blue-600 disabled:opacity-40 text-white font-semibold">Guardar perfil</button>
+              <button onclick="ADM.edicion=null; renderAdmin()" class="px-3 py-1.5 rounded-lg border border-[var(--border)]">Cancelar</button></div>
+          </div></td></tr>` : `
+          <tr><td colspan="5" class="px-3 pb-3"><div class="p-3 rounded-xl bg-[var(--bg)] border border-blue-500/40 space-y-2 text-xs">
+            <label for="clave-nueva" class="font-semibold text-[var(--ink)]">Nueva contraseña para ${c.usuario} (palabra sin tildes + 3 dígitos):</label>
+            <div class="flex flex-wrap gap-2">
+              <input id="clave-nueva" value="${tfEsc(ed.clave)}" oninput="ADM.edicion.clave=this.value" maxlength="23" autocomplete="off" class="px-3 py-1.5 rounded-lg bg-[var(--card)] border border-[var(--border)] font-mono text-[var(--ink)]">
+              <button onclick="ADM.edicion.clave=sugerirClave(); renderAdmin()" class="px-3 py-1.5 rounded-lg border border-[var(--border)]">Otra sugerencia</button>
+              <button onclick="guardarClaveCuenta('${c.user_id}')" class="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-semibold">Guardar contraseña</button>
+              <button onclick="ADM.edicion=null; renderAdmin()" class="px-3 py-1.5 rounded-lg border border-[var(--border)]">Cancelar</button>
+            </div>
+          </div></td></tr>`;
+        return `
+          <tr class="border-t border-[var(--border)]">
+            <td class="py-2 px-3 font-mono font-semibold text-[var(--ink)]">${c.usuario}</td>
+            <td class="py-2 px-3">${NOMBRE_TIPO[c.tipo] || c.tipo}</td>
+            <td class="py-2 px-3"><span class="px-2 py-0.5 rounded-full border text-[11px] font-semibold ${insignia(c.rol)}">${NOMBRE_ROL[c.rol]}</span></td>
+            <td class="py-2 px-3 text-[var(--muted)]">${fechaHoraLocal(c.ultimo_ingreso)}</td>
+            <td class="py-2 px-3 text-right space-x-1 whitespace-nowrap">${acciones}</td>
+          </tr>${panel}`;
+      };
+
+      $.innerHTML = `
+        <div class="space-y-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
+            <div>
+              <h1 class="text-2xl font-bold tracking-tight text-[var(--ink)]">Administración</h1>
+              <p class="text-xs text-[var(--muted)] mt-1">Cuentas y perfiles, ediciones en curso e historial de todas las acciones. Cada cambio queda registrado a nombre de ${autorVisible()}.</p>
+            </div>
+            <button onclick="cargarAdmin()" class="px-3 py-1.5 rounded-xl text-xs font-semibold border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--card-hover)]">${ADM.cargando ? "Actualizando…" : "↻ Actualizar"}</button>
+          </div>
+          ${ADM.error ? `<div role="alert" class="p-4 rounded-2xl border-2 border-rose-500 text-sm text-[var(--ink)]">${ADM.error}</div>` : ""}
+          ${!ADM.cargado && !ADM.error ? `<p role="status" class="text-sm text-[var(--muted)]">Cargando cuentas…</p>` : ""}
+          ${ADM.claveNueva ? `
+            <div role="status" class="p-4 rounded-2xl border-2 border-emerald-500 bg-emerald-500/10 text-sm text-[var(--ink)] flex flex-wrap items-center justify-between gap-2">
+              <span>Nueva contraseña de <strong class="font-mono">${ADM.claveNueva.usuario}</strong>: <strong class="font-mono text-base">${tfEsc(ADM.claveNueva.clave)}</strong>. Anótela y entréguela en persona: no se vuelve a mostrar.</span>
+              <button onclick="ADM.claveNueva=null; renderAdmin()" class="px-3 py-1.5 rounded-lg text-xs border border-[var(--border)]">Ya la anoté</button>
+            </div>` : ""}
+
+          <section class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-base font-bold text-[var(--ink)]">Cuentas (${ADM.cuentas.length})</h2>
+              <input type="search" placeholder="Buscar usuario o perfil…" value="${tfEsc(ADM.buscar)}" oninput="ADM.buscar=this.value; renderAdmin(); enfocarAlFinal('buscar-cuenta')" id="buscar-cuenta" class="px-3 py-1.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-xs text-[var(--ink)]">
+            </div>
+            <p class="text-xs text-[var(--muted)]">El permiso depende del perfil: Técnico, Planificador y Despachador escriben; Ejecutivo y Observador solo leen. Para dar escritura a quien solo lee, cambie su perfil.</p>
+            <div class="overflow-x-auto"><table class="w-full text-xs">
+              <thead><tr class="text-left text-[var(--muted)]"><th class="py-2 px-3">Usuario</th><th class="py-2 px-3">Perfil</th><th class="py-2 px-3">Permiso</th><th class="py-2 px-3">Último ingreso</th><th class="py-2 px-3 text-right">Acciones</th></tr></thead>
+              <tbody>${cuentas.map(filaCuenta).join("") || `<tr><td colspan="5" class="py-3 px-3 text-[var(--muted)]">Ninguna cuenta coincide.</td></tr>`}</tbody>
+            </table></div>
+          </section>
+
+          <section class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-3">
+            <h2 class="text-base font-bold text-[var(--ink)]">Neumáticos en edición (${ADM.bloqueos.length})</h2>
+            ${ADM.bloqueos.length ? `<div class="overflow-x-auto"><table class="w-full text-xs">
+              <thead><tr class="text-left text-[var(--muted)]"><th class="py-2 px-3">Neumático</th><th class="py-2 px-3">Edita</th><th class="py-2 px-3">Desde</th><th class="py-2 px-3">Última actividad</th><th></th></tr></thead>
+              <tbody>${ADM.bloqueos.map(b => `<tr class="border-t border-[var(--border)]">
+                <td class="py-2 px-3 font-mono"><a href="#/n/${b.serial}" class="underline">${b.serial}</a></td><td class="py-2 px-3 font-mono">${b.usuario}</td>
+                <td class="py-2 px-3">${fechaHoraLocal(b.tomado_en)}</td><td class="py-2 px-3">${fechaHoraLocal(b.ultima_actividad)}</td>
+                <td class="py-2 px-3 text-right"><button onclick="quitarBloqueoAdmin('${b.serial}')" class="px-2.5 py-1 rounded-lg text-xs bg-rose-600 hover:bg-rose-700 text-white font-semibold">Quitar bloqueo</button></td></tr>`).join("")}</tbody>
+            </table></div>` : `<p class="text-xs text-[var(--muted)]">Nadie está editando un neumático ahora.</p>`}
+          </section>
+
+          <section class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-base font-bold text-[var(--ink)]">Historial de todas las acciones (${hist.length.toLocaleString("es-CL")})</h2>
+              <div class="flex flex-wrap gap-2 items-center">
+                ${["Todos", "Orden", "Daño", "Cuenta", "Bloqueo"].map(t => `<button onclick="ADM.filtroTipo='${t}'; renderAdmin()" class="px-2.5 py-1 rounded-lg text-xs border ${ADM.filtroTipo === t ? "bg-blue-600 text-white border-blue-600" : "bg-[var(--bg)] text-[var(--muted)] border-[var(--border)]"}">${t}</button>`).join("")}
+                <input type="search" id="buscar-hist" placeholder="Buscar autor, orden, neumático…" value="${tfEsc(ADM.buscarHist)}" oninput="ADM.buscarHist=this.value; renderAdmin(); enfocarAlFinal('buscar-hist')" class="px-3 py-1.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-xs text-[var(--ink)]">
+                <button onclick="descargarHistorialAdmin()" class="px-2.5 py-1 rounded-lg text-xs border border-[var(--border)] bg-[var(--bg)]">Descargar CSV</button>
+              </div>
+            </div>
+            <div class="overflow-x-auto"><table class="w-full text-xs">
+              <thead><tr class="text-left text-[var(--muted)]"><th class="py-2 px-3">Fecha</th><th class="py-2 px-3">Autor</th><th class="py-2 px-3">Tipo</th><th class="py-2 px-3">Acción</th><th class="py-2 px-3">Objeto</th><th class="py-2 px-3">Detalle</th></tr></thead>
+              <tbody>${hist.slice(0, 300).map(h => `<tr class="border-t border-[var(--border)] align-top">
+                <td class="py-1.5 px-3 whitespace-nowrap">${fechaHoraLocal(h.fecha)}</td><td class="py-1.5 px-3 font-mono">${tfEsc(h.autor)}</td>
+                <td class="py-1.5 px-3">${h.tipo}</td><td class="py-1.5 px-3">${tfEsc(h.accion)}</td><td class="py-1.5 px-3 font-mono">${tfEsc(h.objeto || "")}</td>
+                <td class="py-1.5 px-3 text-[var(--muted)]">${tfEsc(h.detalle)}</td></tr>`).join("") || `<tr><td colspan="6" class="py-3 px-3 text-[var(--muted)]">Sin acciones que coincidan.</td></tr>`}</tbody>
+            </table></div>
+            ${hist.length > 300 ? `<p class="text-[11px] text-[var(--muted)]">Se muestran las 300 más recientes; use los filtros o descargue el CSV para ver todas.</p>` : ""}
+          </section>
+        </div>`;
+    }
+
+    // --- PANTALLA DE INICIO: INICIO DE SESIÓN CON USUARIO Y CONTRASEÑA (PROP-13) ---
+    // Reemplaza el email escrito a mano de PROP-08. Nadie lee datos sin iniciar sesión (la ayuda sí se puede leer).
+    // El perfil (administrador, técnico o lectura) lo entrega la base; la base vuelve a verificarlo en cada escritura.
+    let perfil = null;   // { usuario, tipo, rol }
+    const NOMBRE_ROL = { administrador: "Administrador", tecnico: "Técnico", lectura: "Solo lectura" };
+    const esAdmin = () => !!perfil && perfil.rol === "administrador";
+    const puedeEscribir = () => !!perfil && perfil.rol !== "lectura";
+    const autorVisible = () => perfil ? perfil.usuario : "planificador";
+    let ingresando = false;
 
     function mostrarUsuario() {
       const chip = document.getElementById("usuario-chip");
       if (!chip) return;
-      chip.classList.toggle("hidden", !usuarioEmail);
-      chip.classList.toggle("inline-flex", !!usuarioEmail);
-      document.getElementById("usuario-chip-texto").textContent = usuarioEmail ? autorVisible() : "";
-      if (DB.activo) DB.fijarUsuario(usuarioEmail);
+      chip.classList.toggle("hidden", !perfil);
+      chip.classList.toggle("inline-flex", !!perfil);
+      document.getElementById("usuario-chip-texto").textContent = perfil ? `${perfil.usuario} · ${NOMBRE_ROL[perfil.rol]}` : "";
+      const admin = document.getElementById("nav-admin");
+      if (admin) { admin.classList.toggle("hidden", !esAdmin()); admin.classList.toggle("flex", esAdmin()); }
+      if (DB.activo && perfil) DB.fijarUsuario(perfil.usuario);
     }
 
     function renderIngreso(error = "", valor = "") {
       $.innerHTML = `
         <div class="max-w-lg mx-auto mt-6 sm:mt-12">
-          <form onsubmit="event.preventDefault(); ingresar(this.email.value)" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-6 sm:p-8 space-y-5 shadow-xl" novalidate>
+          <form onsubmit="event.preventDefault(); ingresar(this.usuario.value, this.clave.value)" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-6 sm:p-8 space-y-5 shadow-xl" novalidate>
             <div>
-              <h1 class="text-2xl font-bold tracking-tight text-[var(--ink)]">Ingreso</h1>
+              <h1 class="text-2xl font-bold tracking-tight text-[var(--ink)]">Iniciar sesión</h1>
               <p class="text-sm text-[var(--muted)] mt-1">Control predictivo de neumáticos CAEX · prototipo académico del Equipo 3 (USACH)</p>
             </div>
             <div class="space-y-1.5">
-              <label for="ingreso-email" class="block text-sm font-semibold text-[var(--ink)]">Su email</label>
-              <input id="ingreso-email" name="email" type="email" autocomplete="email" inputmode="email" required maxlength="254" value="${valor.replace(/"/g, "&quot;")}"
-                     aria-describedby="ingreso-ayuda${error ? " ingreso-error" : ""}" ${error ? 'aria-invalid="true"' : ""}
-                     class="w-full px-4 py-2.5 rounded-xl bg-[var(--bg)] border ${error ? "border-rose-500" : "border-[var(--border)]"} text-[var(--ink)] placeholder-[var(--muted)] focus:outline-none focus:ring-2 focus:ring-blue-500/60" placeholder="nombre@empresa.cl">
-              ${error ? `<p id="ingreso-error" role="alert" class="text-sm text-rose-400">${error}</p>` : ""}
-              <p id="ingreso-ayuda" class="text-xs text-[var(--muted)]">Este dato sirve para que quede registrado quién emite, modifica o anula órdenes del taller.</p>
+              <label for="ingreso-usuario" class="block text-sm font-semibold text-[var(--ink)]">Usuario</label>
+              <input id="ingreso-usuario" name="usuario" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required maxlength="30" value="${tfEsc(valor)}"
+                     class="w-full px-4 py-2.5 rounded-xl bg-[var(--bg)] border ${error ? "border-rose-500" : "border-[var(--border)]"} text-[var(--ink)] placeholder-[var(--muted)] focus:outline-none focus:ring-2 focus:ring-blue-500/60" placeholder="ej. tecnico01">
             </div>
-            <button type="submit" class="w-full px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition-all">Entrar</button>
+            <div class="space-y-1.5">
+              <label for="ingreso-clave" class="block text-sm font-semibold text-[var(--ink)]">Contraseña</label>
+              <input id="ingreso-clave" name="clave" type="password" autocomplete="current-password" required maxlength="72"
+                     aria-describedby="ingreso-ayuda${error ? " ingreso-error" : ""}" ${error ? 'aria-invalid="true"' : ""}
+                     class="w-full px-4 py-2.5 rounded-xl bg-[var(--bg)] border ${error ? "border-rose-500" : "border-[var(--border)]"} text-[var(--ink)] focus:outline-none focus:ring-2 focus:ring-blue-500/60">
+              ${error ? `<p id="ingreso-error" role="alert" class="text-sm text-rose-400">${error}</p>` : ""}
+              <p id="ingreso-ayuda" class="text-xs text-[var(--muted)]">El administrador entrega el usuario y la contraseña. Su usuario queda registrado en cada cambio que haga.</p>
+            </div>
+            <button id="btn-ingresar" type="submit" class="w-full px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold transition-all">Entrar</button>
             <div class="text-xs text-[var(--muted)] space-y-2 border-t border-[var(--border)] pt-4">
+              <p><strong class="text-[var(--ink)]">Perfiles:</strong> Administrador (cuentas e historial completo), Técnico (agenda el taller y evalúa neumáticos) y Solo lectura.</p>
               <p><strong class="text-[var(--ink)]">Uso de inteligencia artificial:</strong> la herramienta muestra estimaciones de modelos de aprendizaje automático, algunos entrenados con datos simulados. Son apoyo a la decisión: la decisión y su registro son suyos.</p>
               <p><a href="#/ayuda/primeros-pasos" class="underline hover:text-[var(--ink)]">Leer la ayuda</a></p>
             </div>
           </form>
         </div>`;
-      setTimeout(() => document.getElementById("ingreso-email")?.focus(), 0);
+      setTimeout(() => document.getElementById(valor ? "ingreso-clave" : "ingreso-usuario")?.focus(), 0);
     }
 
-    function ingresar(valor) {
-      const email = (valor || "").trim().toLowerCase();
-      if (!EMAIL_VALIDO.test(email)) return renderIngreso("Escriba un email válido, por ejemplo nombre@empresa.cl.", valor || "");
-      usuarioEmail = email;
-      try { localStorage.setItem(USUARIO_KEY, email); } catch (e) { /* solo dura esta visita */ }
+    async function ingresar(usuario, clave) {
+      if (ingresando) return;
+      const u = (usuario || "").trim().toLowerCase();
+      if (!u || !clave) return renderIngreso("Escriba su usuario y su contraseña.", u);
+      if (!navigator.onLine) return renderIngreso("Sin conexión a internet: no se puede iniciar sesión.", u);
+      ingresando = true;
+      const b = document.getElementById("btn-ingresar");
+      if (b) { b.disabled = true; b.innerHTML = `<span class="inline-flex items-center gap-2">${SPINNER}Entrando…</span>`; }
+      try {
+        perfil = await DB.ingresar(u, clave);
+        if (!perfil) { await DB.salir(); throw new Error("Su cuenta no tiene un perfil asignado. Avise al administrador."); }
+      } catch (e) {
+        ingresando = false;
+        perfil = null;
+        return renderIngreso(e.code === "credenciales" ? e.message : /failed to fetch|network/i.test(String(e.message)) ? "Sin conexión con la base de datos. Intente de nuevo." : e.message, u);
+      }
+      ingresando = false;
       mostrarUsuario();
-      showToast(`Ingresó como ${autorVisible()}`, "info");
-      route();
+      showToast(`Ingresó como ${perfil.usuario} (${NOMBRE_ROL[perfil.rol]}).`, "info");
+      await iniciarDatos();
     }
 
-    function cambiarUsuario() {
-      if (!confirm(`Salir de ${autorVisible()} e ingresar con otro email?`)) return;
-      usuarioEmail = null;
-      try { localStorage.removeItem(USUARIO_KEY); } catch (e) { /* nada que borrar */ }
+    // Cerrar sesión: libera la edición que tenga, borra los datos guardados en este navegador y vuelve al ingreso
+    async function cambiarUsuario() {
+      if (!perfil || !confirm(`¿Cerrar la sesión de ${perfil.usuario}?${ED.mio ? " Se libera la edición del neumático; lo no guardado se pierde." : ""}`)) return;
+      if (ED.mio) await DB.liberarBloqueo(ED.serial).catch(() => {});
+      reiniciarEdicion();
+      await DB.salir();
+      perfil = null;
+      cargaInicial = "lista";
+      try { localStorage.removeItem(STORAGE_KEY); } catch (e) { /* nada que borrar */ }
+      state = loadState();
       mostrarUsuario();
       route();
     }
@@ -3499,7 +4062,7 @@ const INITIAL_TRUCKS = [
       const [path, param] = hash.replace("#", "").split("/").filter(Boolean);
       window.scrollTo(0, 0);
 
-      if (!usuarioEmail && path !== "ayuda") {   // la ayuda se puede leer sin identificarse
+      if (!perfil && path !== "ayuda") {   // PROP-13: nadie lee datos sin iniciar sesión; la ayuda sí se puede leer
         renderIngreso();
         updateActiveNav(null);
       } else if (DB.activo && cargaInicial !== "lista" && path !== "ayuda") {   // PROP-12: nunca datos a medias
@@ -3523,6 +4086,9 @@ const INITIAL_TRUCKS = [
         renderDatos();
       } else if (path === "modelos") {
         renderModelos();
+      } else if (path === "admin") {
+        if (esAdmin() && DB.activo) renderAdmin();
+        else renderNoEncontrado("Sección solo para el administrador", "Su perfil no administra cuentas. Si necesita otro permiso, pídaselo al administrador.", "#/", "Ir al Tablero");
       } else if (path === "sim") {
         if (rutaAnterior !== "sim") {             // al entrar al simulador siempre parte en la vista predeterminada
           simVista = SIM_VISTA_PREDETERMINADA;
@@ -3535,15 +4101,25 @@ const INITIAL_TRUCKS = [
       rutaAnterior = path || "";
       const botonAyuda = document.getElementById("ayuda-contextual");
       if (botonAyuda) botonAyuda.classList.toggle("hidden", path === "ayuda");
+      vigilarEdicion();   // PROP-13: toma en cuenta en qué neumático está la pantalla
     }
 
     window.addEventListener("hashchange", route);
     window.addEventListener("DOMContentLoaded", async () => {
-      mostrarUsuario();
       // PROP-12: si la base no responde, se muestra el error con «Reintentar»; ya no se cambia en silencio
       // a «modo local», donde todo decía «éxito» sin guardarse. El modo local queda solo sin config.js.
-      if (DB.activo) await iniciarDatos();
-      else { marcarOrigenDatos("modo local", "bg-slate-400"); route(); }
+      // PROP-13: con base, primero la sesión; sin sesión se muestra el ingreso y no se lee nada.
+      if (DB.activo) {
+        try { perfil = await DB.miPerfil(); } catch (e) { console.warn("No se pudo leer la sesión", e); perfil = null; }
+        mostrarUsuario();
+        if (perfil) await iniciarDatos();
+        else { marcarOrigenDatos("sin sesión", "bg-slate-400"); route(); }
+      } else {
+        perfil = { usuario: "modo local", tipo: "tecnico", rol: "tecnico" };   // sin base no hay cuentas ni bloqueos
+        mostrarUsuario();
+        marcarOrigenDatos("modo local", "bg-slate-400");
+        route();
+      }
     });
   </script>
 </body>
