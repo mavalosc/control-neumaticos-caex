@@ -54,7 +54,7 @@ Universidad de Santiago de Chile
 | Manuel Ávalos Castillo | Técnico (programación) | Programa el prototipo con asistencia de IA (registrada en [`docs/bitacora-ia.md`](docs/bitacora-ia.md)); administra el repositorio, Vercel, Supabase y las credenciales; abre los Pull Requests desde `dev` |
 | Héctor Medina | QA/QC y documentación | Prueba los flujos contra los escenarios de [`docs/historias.md`](docs/historias.md), revisa y aprueba los Pull Requests, y mantiene README, `docs/` y Notion |
 | Francisco Opazo | Funcional | Valida la solución con el planificador de neumáticos y conduce la prueba de la Semana 7 |
-| Nicolás Echeverría | _por definir_ | |
+| Nicolás Echeverría | validacion de metodos | revision bibliografia |
 
 Rodrigo Erazo participó en los avances 1 y 2 y dejó el curso.
 
