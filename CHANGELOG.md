@@ -1,5 +1,12 @@
 # Avances
 
+## v0.16 (05-12-2026) · PROP-13 v1.2 (prueba de Héctor)
+- [x] Aviso a despacho declarado como simulado; sin conexión dice que no se avisó
+- [x] Botón visible «Cerrar sesión»
+- [x] Corrección: un perfil de solo lectura ya no puede «Avisar Despacho Mina»
+- [x] Corrección: «Sig ›» del Tablero avanza de página
+- [x] Pruebas de pantalla PROP-13: 50 de 50; PROP-12: 35 de 35
+
 ## v0.15 (05-12-2026) · PROP-13
 - [x] Inicio de sesión con usuario y contraseña (Supabase Auth); nadie lee datos sin sesión
 - [x] Tres perfiles: Administrador, Técnico (técnico, planificador, despachador) y Solo lectura (ejecutivo, observador); la base los verifica
@@ -7,7 +14,7 @@
 - [x] Administración: cambio de perfil con nombre nuevo y registro, cambio de contraseña, neumáticos en edición e historial de todas las acciones
 - [x] Corrección de daño con motivo y «Guardar»; «Sig ›» de Camiones corregido
 - [x] Matriz de permisos en `docs/permisos.md`; pruebas de pantalla `tests/pantalla-prop13.test.js` (44 de 44)
-- [ ] SQL parte 1, cuentas, publicación y SQL parte 2
+- [x] SQL parte 1, cuentas, publicación (PR #18) y SQL parte 2
 
 ## v0.14 (23-11-2026) · PROP-12
 - [x] Guardado sin optimismo: el éxito aparece solo cuando la base confirma; «Guardando…» y sin doble envío

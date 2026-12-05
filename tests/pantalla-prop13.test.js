@@ -20,7 +20,8 @@ const CLAVE = "cobre482";
 let sesion = null;           // usuario con sesión
 let bloqueo = null;          // { usuario }
 let pedidos = [];            // solicitudes hacia quien edita
-let miSolicitud = null;      // estado de la solicitud propia
+let miSolicitud = null;
+let offlineDespacho = false;      // estado de la solicitud propia
 const llamadas = [];
 let base = null;
 const perfilDe = u => u && CUENTAS[u] ? { usuario: u, tipo: CUENTAS[u][0], rol: CUENTAS[u][1] } : null;
@@ -62,7 +63,8 @@ const DB = {
 };
 
 const dom = new JSDOM(html, { runScripts: "dangerously", url: "http://localhost/src/index.html", pretendToBeVisual: true, virtualConsole: vc,
-  beforeParse(win) { win.DB = DB; win.eval(reglasSrc); win.confirm = () => true; } });
+  beforeParse(win) { win.DB = DB; win.eval(reglasSrc); win.confirm = () => true;
+    Object.defineProperty(win.navigator, "onLine", { get: () => !offlineDespacho }); } });
 const w = dom.window;
 const $ = () => w.document.getElementById("app");
 const toast = () => w.document.getElementById("toast").textContent.trim();
@@ -173,6 +175,11 @@ const salirSinPreguntar = async () => { await w.eval("cambiarUsuario()"); await 
   ok(/solo lectura/.test(toast()) && !w.eval(`danoBorrador['${tz.serial}']`), "H3 observador no puede corregir daños: " + toast());
   await ir("#/admin");
   ok(/solo para el administrador/.test($().textContent), "H4 observador no entra a Administración");
+  await ir("#/");
+  const avisar = [...$().querySelectorAll("button")].find(b => /Avisar Despacho/i.test(b.textContent));
+  ok(avisar && avisar.disabled, "H5 observador: «Avisar Despacho Mina» deshabilitado");
+  w.eval("notificarDespacho('CAEX-102', 'S1')");
+  ok(/solo lectura/.test(toast()), "H6 observador no avisa a despacho: " + toast());
 
   // I. Administrador: quitar bloqueo, cuentas, cambio de perfil con nombre nuevo
   await ir("#/"); await salirSinPreguntar(); await entrar("admin");
@@ -195,11 +202,23 @@ const salirSinPreguntar = async () => { await w.eval("cambiarUsuario()"); await 
   await w.eval("guardarClaveCuenta('id-tecnico01')"); await espera(20);
   ok(llamadas.includes("clave:id-tecnico01") && /granito735/.test($().textContent), "I9 contraseña válida: se guarda y se muestra una vez al administrador");
 
-  // J. Paginación de Camiones (observación de QA)
+  // K. Avisar a despacho (observaciones de QA, 05-12-2026): sin conexión no simula un envío
+  w.eval("notificarDespacho('CAEX-102', 'S1')");
+  ok(/AVISO SIMULADO/.test(toast()), "K1 con conexión: el aviso dice que es simulado");
+  offlineDespacho = true;
+  w.eval("notificarDespacho('CAEX-102', 'S1')");
+  ok(/Sin conexión: NO se avisó/.test(toast()), "K2 sin conexión: no dice que avisó: " + toast());
+  offlineDespacho = false;
+  ok(!w.document.getElementById("btn-salir").classList.contains("hidden"), "K3 botón «Cerrar sesión» visible");
+
+  // J. Paginación de Camiones y del Tablero (observaciones de QA)
   await ir("#/c");
   const sig = [...$().querySelectorAll("button")].find(b => /Sig ›/.test(b.textContent));
   sig.click(); await espera(10);
-  ok(w.eval("trucksCurrentPage") === 2 && /2 \//.test($().textContent), "J1 «Sig ›» avanza a la página 2");
+  ok(w.eval("trucksCurrentPage") === 2 && /2 \//.test($().textContent), "J1 «Sig ›» de Camiones avanza a la página 2");
+  await ir("#/");
+  [...$().querySelectorAll("button")].find(b => /Sig ›/.test(b.textContent)).click(); await espera(10);
+  ok(w.eval("dashCurrentPage") === 2, "J2 «Sig ›» del Tablero avanza a la página 2");
 
   console.log(fallas ? `\n${fallas} falla(s)` : "\nTodas las pruebas de PROP-13 pasan");
   process.exit(fallas ? 1 : 0);
