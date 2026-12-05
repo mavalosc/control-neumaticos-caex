@@ -1,6 +1,6 @@
 # Manual de uso · Control Predictivo de Neumáticos CAEX
 
-**Versión 1.1 · 05-12-2026 (perfiles e inicio de sesión, PROP-13) · Equipo 3, Ingeniería Digital USACH**
+**Versión 1.2 · 05-12-2026 (perfiles e inicio de sesión, PROP-13) · Equipo 3, Ingeniería Digital USACH**
 Aplicación: https://control-neumaticos-caex-frontend.vercel.app
 
 Este manual está escrito para cuatro lectores:
@@ -47,7 +47,7 @@ Las zonas de 200 h y 500 h son **requisitos de planificación propuestos por el 
 
 1. Abra la aplicación en el navegador (Chrome, Edge o Firefox actualizados).
 2. **Inicie sesión** con el **usuario** y la **contraseña** que le entregó el administrador (por ejemplo, `tecnico01`) y pulse **Entrar**. Sin sesión no se ve ningún dato.
-   - Su usuario y su perfil aparecen arriba a la derecha (por ejemplo, *tecnico01 · Técnico*). Para **cerrar sesión**, púlselos.
+   - Su usuario y su perfil aparecen arriba a la derecha (por ejemplo, *tecnico01 · Técnico*). Para **cerrar sesión**, pulse el botón rojo **Cerrar sesión** que está a su lado.
    - Su usuario queda registrado en cada orden que emita, modifique, anule o marque como ejecutada, y en cada corrección de daño.
    - La **Ayuda** se puede leer sin iniciar sesión.
    - **Perfiles:**
@@ -116,10 +116,10 @@ Si la búsqueda no encuentra nada, aparece *«No se encontraron neumáticos con 
 
 Cuando un neumático tiene **daño nivel 3** (corte profundo, sobrecalentamiento o delaminación), aparece arriba del Tablero un **banner rojo** «Alerta de Seguridad Operacional Crítica», con el camión, la posición, el daño, su certeza y la temperatura.
 
-1. Presione **Avisar Despacho Mina** para registrar el aviso al despachador y sacar el CAEX del ciclo.
+1. Presione **Avisar Despacho Mina** para avisar al despachador y sacar el CAEX del ciclo. Solo los perfiles con escritura pueden hacerlo; para el perfil de solo lectura el botón aparece deshabilitado.
 2. Presione **Ver Ficha** para revisar el neumático y agendar su retiro.
 
-> En el prototipo, el aviso a despacho se muestra en pantalla pero todavía no se envía ni se guarda en la base.
+> **El aviso es simulado:** el prototipo no está conectado a despacho. El mensaje dice «AVISO SIMULADO A DESPACHO» y no se guarda en la base. Sin conexión a internet, la aplicación indica que **no** se avisó: avise por radio.
 
 ---
 

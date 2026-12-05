@@ -186,9 +186,13 @@
 
       <!-- Right Actions: Theme Toggle & Reset Data -->
       <div class="flex items-center gap-2">
-        <button id="usuario-chip" onclick="cambiarUsuario()" class="hidden items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--ink)] text-xs font-mono transition-all" title="Sesión iniciada · clic para cerrar sesión" aria-label="Cerrar sesión">
+        <span id="usuario-chip" class="hidden items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] text-xs font-mono" title="Sesión iniciada">
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
           <span id="usuario-chip-texto"></span>
+        </span>
+        <button id="btn-salir" onclick="cambiarUsuario()" class="hidden items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-rose-500/50 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 text-xs font-semibold transition-all" title="Cerrar sesión">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+          <span>Cerrar sesión</span>
         </button>
         <span id="db-estado" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] text-xs font-mono" title="Origen de los datos">conectando…</span>
         <button onclick="toggleTheme()" class="p-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--ink)] text-xs flex items-center justify-center transition-all" title="Alternar tema claro/oscuro">
@@ -1183,7 +1187,7 @@ const INITIAL_TRUCKS = [
                 </div>
               </div>
               <div class="flex items-center gap-2 w-full md:w-auto">
-                <button onclick="notificarDespacho('${criticalDamageTire.cx}', '${criticalDamageTire.serial}')" class="flex-1 md:flex-none bg-rose-600 hover:bg-rose-700 text-white font-medium text-xs sm:text-sm px-4 py-2.5 rounded-xl transition-all shadow-md flex items-center justify-center gap-1.5">
+                <button onclick="notificarDespacho('${criticalDamageTire.cx}', '${criticalDamageTire.serial}')" ${atribDespacho()} class="disabled:opacity-40 disabled:cursor-not-allowed flex-1 md:flex-none bg-rose-600 hover:bg-rose-700 text-white font-medium text-xs sm:text-sm px-4 py-2.5 rounded-xl transition-all shadow-md flex items-center justify-center gap-1.5">
                   <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
                   <span>Avisar Despacho Mina</span>
                 </button>
@@ -1344,7 +1348,7 @@ const INITIAL_TRUCKS = [
                 <div class="flex items-center gap-1 ml-2">
                   <button onclick="if(dashCurrentPage>1){dashCurrentPage--; renderDashboard();}" ${dashCurrentPage === 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-[var(--card)] hover:bg-[var(--card-hover)] disabled:opacity-30 border border-[var(--border)] text-xs font-semibold">‹ Ant</button>
                   <span class="px-2 font-mono text-[11px]">${dashCurrentPage} / ${totalDashPages}</span>
-                  <button onclick="if(dashCurrentPage<totalDashPages){dashCurrentPage++; renderDashboard();}" ${dashCurrentPage === totalDashPages ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-[var(--card)] hover:bg-[var(--card-hover)] disabled:opacity-30 border border-[var(--border)] text-xs font-semibold">Sig ›</button>
+                  <button onclick="if(dashCurrentPage<${totalDashPages}){dashCurrentPage++; renderDashboard();}" ${dashCurrentPage === totalDashPages ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-[var(--card)] hover:bg-[var(--card-hover)] disabled:opacity-30 border border-[var(--border)] text-xs font-semibold">Sig ›</button>
                 </div>
               </div>
             </div>
@@ -1354,8 +1358,13 @@ const INITIAL_TRUCKS = [
       `;
     }
 
+    // PROP-13 v1.2: el aviso a despacho es SIMULADO (no hay radio ni sistema de despacho conectado). Lo hacen solo
+    // los perfiles con escritura y, sin conexión, no se muestra como enviado (observaciones de QA, 05-12-2026).
+    const atribDespacho = () => puedeEscribir() ? "" : 'disabled title="Su perfil es de solo lectura: no avisa a despacho"';
     function notificarDespacho(caexId, serial) {
-      const msg = `ALERTA RADIAL: Se ha notificado al despachador de turno para desviar el ${caexId} (Serial ${serial}) del circuito de transporte hacia el taller de neumáticos por riesgo crítico de daño.`;
+      if (!puedeEscribir()) { showToast("Su perfil es de solo lectura: no puede avisar a despacho.", "warning"); return; }
+      if (!navigator.onLine) { showToast(`Sin conexión: NO se avisó a despacho del ${caexId}. Avise por radio y reintente cuando vuelva la red.`, "danger"); return; }
+      const msg = `AVISO SIMULADO A DESPACHO: en la faena, el despachador de turno recibiría por radio la orden de desviar el ${caexId} (Serial ${serial}) del circuito de transporte hacia el taller de neumáticos por riesgo crítico de daño. El prototipo no está conectado a despacho.`;
       state.dispatchAlerts.push({ caexId, serial, fecha: new Date().toLocaleString("es-CL"), mensaje: msg });
       saveState();
       showToast(msg, "danger");
@@ -1869,7 +1878,7 @@ const INITIAL_TRUCKS = [
                   <div class="text-xs text-rose-300">
                     <strong>¡Atención!</strong> Este neumático presenta daño crítico que compromete la seguridad estructural.
                   </div>
-                  <button onclick="notificarDespacho('${t.cx}', '${t.serial}')" class="bg-rose-600 hover:bg-rose-700 text-white font-medium text-xs px-3 py-1.5 rounded-lg shrink-0">
+                  <button onclick="notificarDespacho('${t.cx}', '${t.serial}')" ${atribDespacho()} class="disabled:opacity-40 disabled:cursor-not-allowed bg-rose-600 hover:bg-rose-700 text-white font-medium text-xs px-3 py-1.5 rounded-lg shrink-0">
                     Avisar Despacho
                   </button>
                 </div>
@@ -2016,7 +2025,7 @@ const INITIAL_TRUCKS = [
             <div role="alert" class="p-4 rounded-2xl bg-rose-700 text-white space-y-2 shadow-lg">
               <div class="text-sm font-bold">Ninguna ventana con cupo llega antes de que el neumático cruce el umbral (${H(t.h)} remanentes).</div>
               <p class="text-xs text-white/90">Evalúe sacar el ${t.cx} del ciclo de acarreo y avisar a despacho. Si igual programa una ventana, deberá confirmar el riesgo.</p>
-              <button type="button" onclick="notificarDespacho('${t.cx}', '${serial}')" class="px-3 py-1.5 rounded-lg bg-white text-rose-700 text-xs font-bold">Avisar a despacho para sacar el ${t.cx} del ciclo</button>
+              <button type="button" onclick="notificarDespacho('${t.cx}', '${serial}')" ${atribDespacho()} class="disabled:opacity-40 disabled:cursor-not-allowed px-3 py-1.5 rounded-lg bg-white text-rose-700 text-xs font-bold">Avisar a despacho para sacar el ${t.cx} del ciclo</button>
             </div>`}
 
           <fieldset ${ed ? "" : "disabled"} class="contents">
@@ -3980,6 +3989,8 @@ const INITIAL_TRUCKS = [
       if (!chip) return;
       chip.classList.toggle("hidden", !perfil);
       chip.classList.toggle("inline-flex", !!perfil);
+      const salir = document.getElementById("btn-salir");
+      if (salir) { salir.classList.toggle("hidden", !perfil || !DB.activo); salir.classList.toggle("inline-flex", !!perfil && DB.activo); }
       document.getElementById("usuario-chip-texto").textContent = perfil ? `${perfil.usuario} · ${NOMBRE_ROL[perfil.rol]}` : "";
       const admin = document.getElementById("nav-admin");
       if (admin) { admin.classList.toggle("hidden", !esAdmin()); admin.classList.toggle("flex", esAdmin()); }
