@@ -651,7 +651,7 @@ const INITIAL_TRUCKS = [
     async function quitarBloqueo() {
       const quien = ED.info ? ED.info.usuario : "otra persona";
       if (!confirm(`¿Quitar a la fuerza la edición de ${quien}? Lo que no haya guardado se pierde. Queda registrado en el historial.`)) return;
-      try { await DB.forzarLiberacion(ED.serial); showToast(`Se quitó la edición a ${quien}. Ahora puede presionar «Editar».`, "info"); }
+      try { await DB.forzarLiberacion(ED.serial); showToast(`Se quitó la edición a ${quien}.${puedeEscribir() ? " Ahora puede presionar «Editar»." : ""}`, "info"); }
       catch (e) { showToast(mensajeError(e), "danger"); }
       await consultarBloqueo();
     }
@@ -672,7 +672,10 @@ const INITIAL_TRUCKS = [
       const otro = ED.info && !ED.info.mio ? ED.info : null;
       const enEdicion = otro ? `En edición por <strong>${tfEsc(otro.usuario)}</strong> · última actividad ${horaCorta(new Date(otro.ultima_actividad))}` : "";
       if (!puedeEscribir())
-        return caja("border-slate-500/50 bg-slate-500/10", "👁️", `<strong>Solo lectura:</strong> su perfil no hace cambios.${otro ? " " + enEdicion + "." : ""}`);
+        return esAdmin()
+          ? caja("border-slate-500/50 bg-slate-500/10", "🛠️", `<strong>Solo lectura:</strong> el perfil Admin-TI administra la app, pero no edita neumáticos.${otro ? " " + enEdicion + "." : ""}`,
+              otro ? boton("quitarBloqueo()", "Quitar bloqueo", "bg-rose-600 hover:bg-rose-700 text-white") : "")
+          : caja("border-slate-500/50 bg-slate-500/10", "👁️", `<strong>Solo lectura:</strong> su perfil no hace cambios.${otro ? " " + enEdicion + "." : ""}`);
       if (ED.serial !== serial || !ED.consultado)
         return caja("border-[var(--border)] bg-[var(--card)]", "⏳", "Consultando si alguien está editando este neumático…");
       const red = ED.sinRed ? ` <span class="text-amber-500 font-semibold">Sin conexión: nada se guarda ahora.</span>` : "";
@@ -3792,7 +3795,8 @@ const INITIAL_TRUCKS = [
       ["tecnico", "Técnico", "escritura"], ["planificador", "Planificador", "escritura"], ["despachador", "Despachador", "escritura"],
       ["ejecutivo", "Ejecutivo", "lectura"], ["observador", "Observador", "lectura"]
     ];
-    const NOMBRE_TIPO = Object.fromEntries([["administrador", "Administrador"], ...TIPOS_CUENTA.map(t => [t[0], t[1]])]);
+    const NOMBRE_TIPO = Object.fromEntries([["administrador", "Admin-Taller"], ["admin_taller", "Admin-Taller"], ["admin_ti", "Admin-TI"],
+      ...TIPOS_CUENTA.map(t => [t[0], t[1]])]);
     const ADM = { cargado: false, cargando: false, error: "", cuentas: [], bloqueos: [], historial: [], buscar: "", filtroTipo: "Todos",
                   buscarHist: "", edicion: null, claveNueva: null };
     const PALABRAS_CLAVE = ["arena", "bosque", "cerro", "cobre", "delta", "faena", "granito", "hierro", "lago", "marea", "nube", "piedra",
@@ -3878,11 +3882,13 @@ const INITIAL_TRUCKS = [
       const q = ADM.buscar.trim().toLowerCase();
       const cuentas = ADM.cuentas.filter(c => !q || c.usuario.includes(q) || (NOMBRE_TIPO[c.tipo] || "").toLowerCase().includes(q));
       const hist = historialFiltrado();
-      const insignia = rol => rol === "administrador" ? "bg-violet-500/15 text-violet-400 border-violet-500/30"
+      const insignia = rol => rol === "admin_ti" ? "bg-cyan-500/15 text-cyan-400 border-cyan-500/30"
+        : ROLES_ADMIN.includes(rol) ? "bg-violet-500/15 text-violet-400 border-violet-500/30"
         : rol === "tecnico" ? "bg-blue-500/15 text-blue-400 border-blue-500/30" : "bg-slate-500/15 text-slate-400 border-slate-500/30";
       const filaCuenta = c => {
         const ed = ADM.edicion && ADM.edicion.userId === c.user_id ? ADM.edicion : null;
-        const acciones = c.tipo === "administrador" ? `<button onclick="ADM.edicion={userId:'${c.user_id}', modo:'clave', clave:sugerirClave()}; renderAdmin()" class="px-2.5 py-1 rounded-lg text-xs border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--card-hover)]">Contraseña</button>`
+        // Los perfiles de administrador no se cambian desde la app; su contraseña sí (cualquiera de los dos administradores)
+        const acciones = ROLES_ADMIN.includes(c.rol) ? `<button onclick="ADM.edicion={userId:'${c.user_id}', modo:'clave', clave:sugerirClave()}; renderAdmin()" class="px-2.5 py-1 rounded-lg text-xs border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--card-hover)]">Contraseña</button>`
           : `<button onclick="ADM.edicion={userId:'${c.user_id}', modo:'perfil', tipo:''}; renderAdmin()" class="px-2.5 py-1 rounded-lg text-xs border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--card-hover)]">Cambiar perfil</button>
              <button onclick="ADM.edicion={userId:'${c.user_id}', modo:'clave', clave:sugerirClave()}; renderAdmin()" class="px-2.5 py-1 rounded-lg text-xs border border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--card-hover)]">Contraseña</button>`;
         const panel = !ed ? "" : ed.modo === "perfil" ? `
@@ -3935,7 +3941,7 @@ const INITIAL_TRUCKS = [
               <h2 class="text-base font-bold text-[var(--ink)]">Cuentas (${ADM.cuentas.length})</h2>
               <input type="search" placeholder="Buscar usuario o perfil…" value="${tfEsc(ADM.buscar)}" oninput="ADM.buscar=this.value; renderAdmin(); enfocarAlFinal('buscar-cuenta')" id="buscar-cuenta" class="px-3 py-1.5 rounded-xl bg-[var(--bg)] border border-[var(--border)] text-xs text-[var(--ink)]">
             </div>
-            <p class="text-xs text-[var(--muted)]">El permiso depende del perfil: Técnico, Planificador y Despachador escriben; Ejecutivo y Observador solo leen. Para dar escritura a quien solo lee, cambie su perfil.</p>
+            <p class="text-xs text-[var(--muted)]">El permiso depende del perfil: Técnico, Planificador y Despachador escriben; Ejecutivo y Observador solo leen. Para dar escritura a quien solo lee, cambie su perfil. Los perfiles Admin-Taller (administra y escribe) y Admin-TI (administra, no edita neumáticos) no se asignan desde la app.</p>
             <div class="overflow-x-auto"><table class="w-full text-xs">
               <thead><tr class="text-left text-[var(--muted)]"><th class="py-2 px-3">Usuario</th><th class="py-2 px-3">Perfil</th><th class="py-2 px-3">Permiso</th><th class="py-2 px-3">Último ingreso</th><th class="py-2 px-3 text-right">Acciones</th></tr></thead>
               <tbody>${cuentas.map(filaCuenta).join("") || `<tr><td colspan="5" class="py-3 px-3 text-[var(--muted)]">Ninguna cuenta coincide.</td></tr>`}</tbody>
@@ -3976,11 +3982,14 @@ const INITIAL_TRUCKS = [
 
     // --- PANTALLA DE INICIO: INICIO DE SESIÓN CON USUARIO Y CONTRASEÑA (PROP-13) ---
     // Reemplaza el email escrito a mano de PROP-08. Nadie lee datos sin iniciar sesión (la ayuda sí se puede leer).
-    // El perfil (administrador, técnico o lectura) lo entrega la base; la base vuelve a verificarlo en cada escritura.
+    // El perfil (Admin-Taller, Admin-TI, técnico o lectura) lo entrega la base; la base vuelve a verificarlo en cada escritura.
     let perfil = null;   // { usuario, tipo, rol }
-    const NOMBRE_ROL = { administrador: "Administrador", tecnico: "Técnico", lectura: "Solo lectura" };
-    const esAdmin = () => !!perfil && perfil.rol === "administrador";
-    const puedeEscribir = () => !!perfil && perfil.rol !== "lectura";
+    // PROP-14: dos administradores. Admin-Taller administra y escribe; Admin-TI administra pero no toca datos de
+    // neumáticos. 'administrador' es la cuenta admin anterior (Admin-Taller) hasta la parte 2 de la migración.
+    const NOMBRE_ROL = { administrador: "Admin-Taller", admin_taller: "Admin-Taller", admin_ti: "Admin-TI", tecnico: "Técnico", lectura: "Solo lectura" };
+    const ROLES_ADMIN = ["administrador", "admin_taller", "admin_ti"], ROLES_ESCRITURA = ["administrador", "admin_taller", "tecnico"];
+    const esAdmin = () => !!perfil && ROLES_ADMIN.includes(perfil.rol);
+    const puedeEscribir = () => !!perfil && ROLES_ESCRITURA.includes(perfil.rol);
     const autorVisible = () => perfil ? perfil.usuario : "planificador";
     let ingresando = false;
 
@@ -4020,7 +4029,7 @@ const INITIAL_TRUCKS = [
             </div>
             <button id="btn-ingresar" type="submit" class="w-full px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold transition-all">Entrar</button>
             <div class="text-xs text-[var(--muted)] space-y-2 border-t border-[var(--border)] pt-4">
-              <p><strong class="text-[var(--ink)]">Perfiles:</strong> Administrador (cuentas e historial completo), Técnico (agenda el taller y evalúa neumáticos) y Solo lectura.</p>
+              <p><strong class="text-[var(--ink)]">Perfiles:</strong> Admin-Taller (administra la app y trabaja con los neumáticos), Admin-TI (administra la app, sin editar neumáticos), Técnico (agenda el taller y evalúa neumáticos) y Solo lectura.</p>
               <p><strong class="text-[var(--ink)]">Uso de inteligencia artificial:</strong> la herramienta muestra estimaciones de modelos de aprendizaje automático, algunos entrenados con datos simulados. Son apoyo a la decisión: la decisión y su registro son suyos.</p>
               <p><a href="#/ayuda/primeros-pasos" class="underline hover:text-[var(--ink)]">Leer la ayuda</a></p>
             </div>

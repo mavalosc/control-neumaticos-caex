@@ -1,10 +1,12 @@
-// PROP-13 · Crea las 46 cuentas del prototipo en Supabase Auth y su perfil.
+// PROP-13 · Crea las cuentas del prototipo en Supabase Auth y su perfil (PROP-14: dos administradores, 47 cuentas).
 // Uso (desde la carpeta del proyecto):  node scripts/crear-cuentas.mjs
-// Requiere: la PARTE 1 de docs/migraciones/2026-12-05_PROP-13_perfiles_y_bloqueo.sql ya ejecutada, y en .env
+// Requiere: la PARTE 1 de docs/migraciones/2026-12-05_PROP-13_perfiles_y_bloqueo.sql y las PARTES 1 y 2 de
+//   docs/migraciones/2026-12-09_PROP-14_dos_administradores.sql ya ejecutadas, y en .env
 //   SUPABASE_SERVICE_ROLE_KEY=...   (clave secreta: NUNCA en src/, en Vercel ni en GitHub)
 // La lista con las contraseñas se escribe FUERA del repositorio:
 //   ../control-neumaticos-caex-privado/cuentas-AAAAMMDD.csv
-// El programa no muestra contraseñas ni la clave secreta en pantalla. Si una cuenta ya existe, no la toca.
+// El programa no muestra contraseñas ni la clave secreta en pantalla. Si una cuenta ya existe (por su email interno
+// o porque su nombre de usuario ya está en perfiles, p. ej. tras un cambio de perfil), no la toca.
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -22,12 +24,12 @@ if (!URL_BASE || !CLAVE || CLAVE.startsWith("tu-")) {
 const H = { apikey: CLAVE, Authorization: `Bearer ${CLAVE}`, "Content-Type": "application/json" };
 
 const CUENTAS = [
-  ["admin", "administrador", 1],
+  ["admintaller", "admin_taller", 1], ["adminti", "admin_ti", 1],
   ["tecnico", "tecnico", 10], ["planificador", "planificador", 4], ["despachador", "despachador", 8],
   ["ejecutivo", "ejecutivo", 3], ["observador", "observador", 20]
-].flatMap(([nombre, tipo, n]) => nombre === "admin"
-  ? [{ usuario: "admin", tipo }]
-  : Array.from({ length: n }, (_, i) => ({ usuario: nombre + String(i + 1).padStart(2, "0"), tipo })));
+].flatMap(([nombre, tipo, n]) => Array.from({ length: n }, (_, i) => ({ usuario: nombre + String(i + 1).padStart(2, "0"), tipo })));
+const PERMISO = { admin_taller: "Admin-Taller (administra y escribe)", admin_ti: "Admin-TI (administra, no escribe)",
+  tecnico: "Técnico (escritura)", planificador: "Técnico (escritura)", despachador: "Técnico (escritura)" };
 
 // Palabras en español sin tildes ni ñ (fáciles de dictar y escribir)
 const PALABRAS = ("arena bosque cerro cobre delta faena granito hierro lago marea nube oasis piedra quebrada roca " +
@@ -51,11 +53,20 @@ for (let pagina = 1; ; pagina++) {
   if (users.length < 200) break;
 }
 
+// Nombres de usuario ya registrados (cambian con el perfil; el email interno no)
+const perfilesActuales = await pedir("/rest/v1/perfiles?select=usuario,tipo");
+const usados = new Set(perfilesActuales.map(p => p.usuario));
+if (perfilesActuales.some(p => p.tipo === "administrador")) {
+  console.error("Todavía existe la cuenta 'admin' con el tipo antiguo: ejecute primero la PARTE 2 de PROP-14. No se creó nada.");
+  process.exit(1);
+}
+
 const filas = [], resumen = { creadas: 0, yaExistian: 0, errores: 0 };
 for (const c of CUENTAS) {
   const email = `${c.usuario}@caex.local`;
   try {
     let id = existentes.get(email), pass = "";
+    if (!id && usados.has(c.usuario)) { resumen.yaExistian++; filas.push([c.usuario, "(ya existía: no se cambió)", c.tipo, PERMISO[c.tipo] || "Lectura"]); continue; }
     if (id) resumen.yaExistian++;
     else {
       pass = clave();
@@ -66,8 +77,7 @@ for (const c of CUENTAS) {
     await pedir("/rest/v1/perfiles?on_conflict=user_id", { method: "POST",
       headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
       body: JSON.stringify({ user_id: id, usuario: c.usuario, tipo: c.tipo }) });
-    filas.push([c.usuario, pass || "(ya existía: no se cambió)", c.tipo,
-      c.tipo === "administrador" ? "Administrador" : ["tecnico", "planificador", "despachador"].includes(c.tipo) ? "Técnico (escritura)" : "Lectura"]);
+    filas.push([c.usuario, pass || "(ya existía: no se cambió)", c.tipo, PERMISO[c.tipo] || "Lectura"]);
   } catch (e) {
     resumen.errores++;
     console.error(`Error con ${c.usuario}: ${e.message}`);

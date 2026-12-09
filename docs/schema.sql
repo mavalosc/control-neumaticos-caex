@@ -508,3 +508,13 @@ GRANT SELECT (id, medicion_id, neumatico_id, severidad, descripcion, confianza_i
 -- Trigger trg_0_exigir_bloqueo (BEFORE INSERT en ordenes_trabajo, historial_ordenes y danos_neumaticos):
 --   con sesión exige el bloqueo vigente del neumático y pone el autor desde la sesión.
 -- Parte 2: sin acceso para la clave pública; lectura con sesión y escritura solo si puede_escribir().
+
+-- =============================================================================
+-- PROP-14 (09-12-2026): dos administradores, Admin-Taller y Admin-TI
+-- Detalle, orden de ejecución y reversa en docs/migraciones/2026-12-09_PROP-14_dos_administradores.sql
+-- =============================================================================
+-- perfiles.tipo: admin_taller, admin_ti, tecnico, planificador, despachador, ejecutivo, observador
+--   (parte 2: la cuenta admin pasa a ser admintaller01 y desaparece el tipo administrador).
+-- perfiles.rol (calculado): admin_taller · admin_ti · tecnico · lectura.
+-- es_admin(): admin_taller y admin_ti. puede_escribir(): admin_taller y tecnico (el Admin-TI no escribe).
+-- cambiar_perfil: no cambia perfiles de administrador. cambiar_contrasena: ambos administradores, cualquier cuenta.

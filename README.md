@@ -43,7 +43,7 @@ Universidad de Santiago de Chile
 ## Limitaciones conocidas del MVP
 
 - **Datos de demostración:** la flota (67 CAEX, 402 neumáticos) y la telemetría del simulador son sintéticas; los datos reales de TPMS y velocidad están anonimizados y solo se leen.
-- **Cuentas del prototipo:** 46 cuentas con contraseñas simples (palabra + 3 dígitos), sin segundo factor ni recuperación por correo (los emails son internos y ficticios). El administrador cambia contraseñas desde la app con una función de la base que escribe en Supabase Auth, una forma no oficial elegida para no publicar otro servicio. Detalle en [`docs/permisos.md`](docs/permisos.md).
+- **Cuentas del prototipo:** 47 cuentas con contraseñas simples (palabra + 3 dígitos), sin segundo factor ni recuperación por correo (los emails son internos y ficticios). Desde PROP-14 hay dos administradores: Admin-Taller (`admintaller01`, administra y trabaja con los neumáticos) y Admin-TI (`adminti01`, administra la app sin editar neumáticos). Los administradores cambian contraseñas desde la app con una función de la base que escribe en Supabase Auth, una forma no oficial elegida para no publicar otro servicio. Detalle en [`docs/permisos.md`](docs/permisos.md).
 - **Bloqueo de edición:** si se cierra la pestaña sin conexión, el neumático queda bloqueado hasta 8 minutos. El administrador puede liberarlo antes.
 - **Sin ERP conectado:** las órdenes viven solo en Supabase.
 
@@ -239,8 +239,8 @@ Pasos de configuración completos:
 1. **Base de Datos (Supabase):** en el SQL Editor del proyecto ejecutar, en orden:
    1. [`docs/schema.sql`](docs/schema.sql): tablas, enums, triggers de cupos, vista del tablero y políticas RLS.
    2. [`docs/seed.sql`](docs/seed.sql): flota de demostración (67 CAEX, 402 neumáticos, ventanas y órdenes). Reinicia los datos cada vez que se ejecuta.
-   3. Las migraciones de [`docs/migraciones/`](docs/migraciones/) en orden de fecha. La de PROP-13 (perfiles y bloqueo) tiene dos partes: la parte 1 antes de publicar la app y la parte 2 después.
-   4. **Cuentas (PROP-13):** con `SUPABASE_SERVICE_ROLE_KEY` en `.env`, ejecutar `node scripts/crear-cuentas.mjs`. Crea las 46 cuentas y escribe la lista con contraseñas **fuera del repositorio** (`../control-neumaticos-caex-privado/`). La app pide usuario y contraseña; sin sesión no muestra datos.
+   3. Las migraciones de [`docs/migraciones/`](docs/migraciones/) en orden de fecha. Las de PROP-13 (perfiles y bloqueo) y PROP-14 (dos administradores) tienen dos partes: la parte 1 antes de publicar la app y la parte 2 después.
+   4. **Cuentas (PROP-13 y PROP-14):** con `SUPABASE_SERVICE_ROLE_KEY` en `.env`, ejecutar `node scripts/crear-cuentas.mjs` después de la parte 2 de PROP-14. Crea las 47 cuentas (las que ya existen no se tocan) y escribe la lista con contraseñas **fuera del repositorio** (`../control-neumaticos-caex-privado/`). La app pide usuario y contraseña; sin sesión no muestra datos.
 
    Si se cambian los datos iniciales en `src/index.html`, regenerar el seed con `python scripts/generar_seed.py`.
 
