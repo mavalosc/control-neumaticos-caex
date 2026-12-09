@@ -31,6 +31,7 @@
 | PROP-11 | Cambios de la app tras la sesión 1 con usuario | **Publicada** (PR #14, 14-11-2026, sin revisión previa de QA) · SQL partes 1 y 2 | v1 | 14-11-2026 | 14-11-2026 |
 | PROP-12 | Avance funcional robustecido (Semana 9) | **Publicada** (PR #17) · SQL partes 1 y 2 ejecutadas y verificadas (04-12-2026) | v2 | 22-11-2026 | 23-11-2026 |
 | PROP-13 | Perfiles de usuario, inicio de sesión y bloqueo de edición (Semana 10) | **Publicada** (PR #18 · SQL partes 1 y 2, 05-12-2026) · v1.2 tras la prueba de Héctor · revisa Héctor | v1.2 | 05-12-2026 | 05-12-2026 |
+| PROP-14 | Dos administradores: Taller y TI | **Aprobada** (09-12-2026) · implementada, falta publicar | v1 | 09-12-2026 | 12-12-2026 |
 
 ---
 
@@ -203,6 +204,37 @@
 - **Verificación:** `tests/pantalla-prop13.test.js` con una base simulada: 44 de 44 (ingreso, perfiles, Editar, solicitud rechazada, vencida y cedida, ceder guardando lo válido, inactividad a los 5 y 8 min, pérdida del permiso con el borrador en pantalla, corrección de daño con motivo, administración y paginación); PROP-12 sigue 35 de 35 y las reglas pasan. **Contra la base real (05-12-2026, tras la parte 1 y las 46 cuentas):** 22 de 22 por la API (ingreso; un solo editor; observador sin escritura ni por la API; daño sin la edición o sin motivo rechazado; solicitud y cesión; quitar bloqueo solo el administrador; cuentas e historial solo el administrador; cambio de contraseña: entra con la nueva y no con la anterior) y `src/db.js` con la librería real de Supabase (ingreso, carga, tomar, renovar y liberar). **Falta:** en el sitio, con 2 navegadores y 3 cuentas (una por perfil): un observador no puede escribir ni por la API; dos técnicos no editan a la vez; cortar la conexión y volver antes y después de 8 min.
 - **Decisiones del equipo (05-12-2026):** se aprueba («apruebo PROP-13»); entrega el **05-12-2026**; revisa Héctor (QA). Al cerrar por inactividad o al ceder solo se guardan cambios reversibles (modificar una orden, corregir un daño); emitir, anular y marcar como ejecutada esperan la confirmación de la persona.
 - **Historial:** 28-11 a 04-12-2026 · decisiones del propietario en conversación: cuentas generadas por el administrador; nadie lee sin sesión; bloqueo por neumático con botón «Editar» e inactividad de 5 + 3 min; historial unificado; motivo y «Guardar» en la corrección de daño; los tres perfiles leen el historial; solo se guarda lo que cumple las reglas; el administrador quita bloqueos, cambia contraseñas y perfiles; solicitud de edición con vencimiento de 2 min. 05-12-2026 · v1 redactada y aprobada; v1.1 con el ajuste del propietario (el permiso viene con el perfil y el nombre cambia con él, con registro) y el cambio de contraseña desde la base en vez de una Edge Function. Implementada el mismo día. 05-12-2026 · PR #18 fusionado y SQL partes 1 y 2 ejecutadas. 05-12-2026 · **v1.2** tras la prueba de Héctor (QA, pptx en la carpeta privada), aprobada por el propietario («sí»): (1) el aviso a despacho se declara **simulado** («AVISO SIMULADO A DESPACHO… El prototipo no está conectado a despacho») y, sin conexión, dice que **no** se avisó; (2) botón visible **«Cerrar sesión»** junto al usuario. Además, dos **correcciones de errores en un cambio aprobado**: (3) un perfil de solo lectura podía pulsar «Avisar Despacho Mina» (ahora deshabilitado y bloqueado); (4) «Sig ›» del Tablero no avanzaba de página. Pruebas: PROP-13 50 de 50 (H5, H6, J2, K1–K3 nuevas), PROP-12 35 de 35.
+
+## PROP-14 · Dos administradores: Taller y TI
+- **Pedido del propietario (09-12-2026):** separar el administrador en dos perfiles. Ambos ven la app, la mantienen, administran el acceso de los usuarios y liberan restricciones. Solo el **Admin-Taller** puede modificar reservas o reparaciones: entiende la app, la administra y además conoce los neumáticos y los CAEX. El **Admin-TI** es solo informático y no está autorizado a editar nada de neumáticos.
+- **Problema hoy:** existe un solo perfil `administrador` (cuenta `admin`), que administra las cuentas y además escribe como un técnico. No se puede dar acceso a la administración de la app sin dar también acceso a los datos de neumáticos.
+- **Qué cambia (v1):**
+  1. **Dos tipos de cuenta de administrador:**
+
+     | Acción | Admin-Taller | Admin-TI | Técnico | Solo lectura |
+     |---|---|---|---|---|
+     | Ver todo (tablero, camiones, neumáticos, órdenes e historial de cada orden) | Sí | Sí | Sí | Sí |
+     | Panel de administración: cuentas, perfiles y contraseñas | Sí | Sí | No | No |
+     | Dar o quitar permiso de escritura a otra cuenta (cambio de perfil) | Sí | Sí | No | No |
+     | Quitar bloqueos de edición | Sí | Sí | No | No |
+     | Historial de todas las acciones | Sí | Sí | No | No |
+     | Tomar la edición y agendar, modificar, anular o ejecutar órdenes | Sí | **No** | Sí | No |
+     | Corregir la clasificación de daño | Sí | **No** | Sí | No |
+     | Avisar a despacho (simulado) y registrar pasadas del pórtico | Sí | **No** | Sí | No |
+
+  2. **Cuentas:** la cuenta `admin` pasa a ser `admintaller01`, con registro en la auditoría; se crea `adminti01` con el script local. La contraseña de la cuenta nueva va a la lista fuera del repositorio.
+  3. **Se mantiene de PROP-13:** los perfiles de administrador no se asignan ni se cambian desde la app, solo con el script local; así nadie puede subirse a sí mismo a administrador. El permiso sigue viniendo con el perfil, y un nombre usado no se reasigna.
+  4. **Tres niveles, como en PROP-13:** en la base, `es_admin()` vale para los dos administradores y `puede_escribir()` solo para el Admin-Taller; el Admin-TI recibe el mismo rechazo que un observador si intenta escribir por la API. En pantalla ve el panel de administración, pero no el botón «Editar» ni los botones de despacho y pórtico.
+  5. **«Mantención» de la app** = panel de administración e historial de todas las acciones (no hay otras funciones de mantención en el prototipo).
+- **Archivos:** migración SQL nueva en `docs/migraciones/`, `docs/schema.sql`, `src/index.html`, `scripts/crear-cuentas.mjs`, `docs/permisos.md`, `src/manual.md`, `README.md`, `CHANGELOG.md`, `docs/bitacora-ia.md` y las pruebas de pantalla.
+- **Riesgos:**
+  - Renombrar `admin` cambia el nombre con que se ingresa: hay que avisar a quien la usa (Héctor, el profesor).
+  - El historial anterior conserva el autor `admin`; la auditoría registra que pasó a ser `admintaller01`.
+- **Verificación prevista:** pruebas de pantalla para ambos administradores; contra la base real, el Admin-TI no puede tomar la edición ni escribir órdenes o daños por la API, y sí puede cambiar perfiles, contraseñas y quitar bloqueos.
+- **Decisiones del propietario (09-12-2026):** nombres `admintaller01` y `adminti01`; el Admin-TI **sí** puede dar permiso de escritura a otras cuentas; el Admin-TI **no** avisa a despacho ni registra pasadas del pórtico.
+- **Decisión al implementar (09-12-2026):** se planteó impedir que el Admin-TI cambiara la contraseña del Admin-Taller (con ella podría entrar y editar neumáticos). El propietario decidió que **ambos administradores cambian todas las cuentas y contraseñas**; el riesgo queda declarado en `docs/permisos.md` y cada cambio queda en la auditoría. El script de cuentas ahora revisa los nombres de `perfiles` para no duplicar una cuenta renombrada.
+- **Publicación:** (1) SQL parte 1; (2) fusionar el PR; (3) avisar que `admin` pasa a ser `admintaller01` (misma contraseña) y ejecutar la parte 2; (4) `node scripts/crear-cuentas.mjs` para crear `adminti01`; (5) prueba con la base real.
+- **Historial:** 09-12-2026 · pedido del propietario y v1 redactada · aprobada por el propietario («apruebo PROP-14», entrega sábado 12-12-2026) · implementada en la rama `feature/prop-14-dos-admin`.
 
 ## Notas de publicación
 - **v1.2 de PROP-13 (05-12-2026):** incluye dos correcciones de errores en un cambio aprobado (observador que avisaba a despacho; «Sig ›» del Tablero) junto a los puntos 1 y 2 aprobados por el propietario. Héctor revisa el PR después.

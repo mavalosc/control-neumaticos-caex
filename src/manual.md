@@ -1,6 +1,6 @@
 # Manual de uso · Control Predictivo de Neumáticos CAEX
 
-**Versión 1.2 · 05-12-2026 (perfiles e inicio de sesión, PROP-13) · Equipo 3, Ingeniería Digital USACH**
+**Versión 1.3 · 12-12-2026 (dos administradores: Taller y TI, PROP-14) · Equipo 3, Ingeniería Digital USACH**
 Aplicación: https://control-neumaticos-caex-frontend.vercel.app
 
 Este manual está escrito para cuatro lectores:
@@ -10,7 +10,7 @@ Este manual está escrito para cuatro lectores:
 | **Planificador de mantención de neumáticos** | [Primeros pasos](#primeros-pasos), [Tablero](#tablero), [Ficha](#ficha), [Agendar](#agendar), [Órdenes](#ordenes) |
 | **Operador del pórtico** | [Primeros pasos](#primeros-pasos), [Simulador del pórtico](#simulador) |
 | **Profesor y evaluadores** | [Para qué sirve](#para-que-sirve), [Para profesores y evaluadores](#evaluadores) |
-| **Administrador** | [Primeros pasos](#primeros-pasos), [Administración](#administracion) |
+| **Administrador (Taller o TI)** | [Primeros pasos](#primeros-pasos), [Administración](#administracion) |
 | **Cualquier usuario con dudas** | [Indicadores](#indicadores), [Preguntas frecuentes](#preguntas-frecuentes), [Glosario](#glosario) |
 
 En cada pantalla de la aplicación, el botón **?** (abajo a la derecha) abre la sección de este manual que corresponde a esa pantalla.
@@ -54,7 +54,8 @@ Las zonas de 200 h y 500 h son **requisitos de planificación propuestos por el 
 
      | Perfil | Usuarios | Qué puede hacer |
      |---|---|---|
-     | Administrador | `admin` | Todo lo del técnico, más cuentas, contraseñas, quitar bloqueos e historial de todas las acciones |
+     | Admin-Taller | `admintaller01` (antes `admin`) | Todo lo del técnico, más cuentas, contraseñas, quitar bloqueos e historial de todas las acciones |
+     | Admin-TI | `adminti01` | Cuentas, contraseñas de todas las cuentas, quitar bloqueos e historial de todas las acciones. **No edita nada de neumáticos**: no agenda ni modifica órdenes, no corrige daños, no avisa a despacho ni registra pasadas |
      | Técnico | `tecnico`, `planificador`, `despachador` | Ver todo, agendar el taller, modificar, anular y cerrar órdenes, corregir daños y registrar pasadas |
      | Solo lectura | `ejecutivo`, `observador` | Ver todo, incluido el historial de cada orden; no hace cambios |
 3. Revise el **indicador de origen de datos**, arriba a la derecha:
@@ -73,7 +74,7 @@ Las zonas de 200 h y 500 h son **requisitos de planificación propuestos por el 
 | Modelos (ícono de ampolleta) | `#/modelos` | Cómo se calcula el riesgo |
 | Ayuda (ícono de signo de interrogación) | `#/ayuda` | Este manual |
 | Simulador Pórtico | `#/sim` | Simular la pasada de un CAEX |
-| Admin (ícono de candado, solo administrador) | `#/admin` | Cuentas, neumáticos en edición e historial de todas las acciones |
+| Admin (ícono de candado, solo Admin-Taller y Admin-TI) | `#/admin` | Cuentas, neumáticos en edición e historial de todas las acciones |
 
 5. Otros controles: el ícono de luna cambia entre tema oscuro y claro; **↺ Reset** vuelve a leer los datos desde Supabase (en modo local restaura los datos de demostración).
 6. **Avisos:** cada confirmación o error aparece **al centro de la pantalla**, en un recuadro de color (verde: guardado; rojo: error o alerta; ámbar: guardado con riesgo aceptado; azul: información). Se cierra solo a los 5 segundos, con un clic o con la tecla **Esc**.
@@ -182,10 +183,11 @@ Si el neumático está en **zona verde** y su daño es bajo, el botón **Agendar
 
 <a id="administracion"></a>
 ## Administración (solo el administrador)
-En **Admin** (`#/admin`):
+En **Admin** (`#/admin`) entran los dos administradores. El **Admin-Taller** además trabaja con los neumáticos; el **Admin-TI** administra la app, pero en las pantallas de neumáticos y órdenes ve todo en solo lectura (puede **Quitar bloqueo** desde la barra de edición).
 - **Cuentas:** usuario, perfil, permiso y último ingreso.
   - **Cambiar perfil:** el permiso viene con el perfil. Para que un observador pueda escribir, cámbielo a Técnico, Planificador o Despachador; su **nombre de usuario cambia** con el perfil (por ejemplo, *observador04 pasa a ser tecnico11*) y la contraseña sigue igual. Un nombre ya usado no se vuelve a asignar. Entréguele el nombre nuevo.
   - **Contraseña:** la app sugiere una (palabra sin tildes + 3 dígitos). Se muestra **una sola vez**: anótela y entréguela en persona.
+  - Los perfiles **Admin-Taller** y **Admin-TI** no se asignan ni se cambian desde la app: se crean con el script local del equipo.
 - **Neumáticos en edición:** quién edita qué y desde cuándo; **Quitar bloqueo** libera un neumático (lo no guardado se pierde).
 - **Historial de todas las acciones:** órdenes, correcciones de daño, cambios de cuentas y bloqueos quitados o cedidos, con filtros y descarga CSV.
 

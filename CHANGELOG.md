@@ -1,5 +1,14 @@
 # Avances
 
+## v0.17 (12-12-2026) · PROP-14 · Dos administradores
+- [x] Perfiles Admin-Taller (`admintaller01`: administra y escribe) y Admin-TI (`adminti01`: administra, no edita neumáticos)
+- [x] La base verifica los dos: `es_admin()` para ambos, `puede_escribir()` solo para Admin-Taller y Técnico
+- [x] Ambos administradores cambian perfiles y contraseñas de todas las cuentas; los perfiles de administrador no se asignan desde la app
+- [x] Admin-TI en pantalla: barra «administra la app, pero no edita neumáticos» con «Quitar bloqueo»; despacho y pórtico deshabilitados
+- [x] `scripts/crear-cuentas.mjs` no duplica cuentas renombradas (revisa también los nombres en `perfiles`)
+- [x] Pruebas de pantalla PROP-14: 28 de 28; PROP-13: 50 de 50; PROP-12: 35 de 35
+- [ ] SQL parte 1, publicación, SQL parte 2, cuenta `adminti01` y prueba con la base real
+
 ## v0.16 (05-12-2026) · PROP-13 v1.2 (prueba de Héctor)
 - [x] Aviso a despacho declarado como simulado; sin conexión dice que no se avisó
 - [x] Botón visible «Cerrar sesión»

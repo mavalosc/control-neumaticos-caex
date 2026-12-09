@@ -223,6 +223,16 @@ Registro de las interacciones relevantes con asistentes de IA, según la pauta d
 | **Restricciones** | Metodología de propuestas; ninguna prueba se marca aprobada sin ejecutarla; la app publicada no se rompe mientras el SQL y el código no estén ambos aplicados; las órdenes de prueba en la base real se anulan con «PRUEBA DE ROTURA». |
 | **Verificación** | **Aporte humano:** la revisión de un integrante confirmó los 7 problemas que la IA había encontrado leyendo el código y sumó 7 que la IA no vio (orden fantasma sin conexión, modo local con éxitos falsos, orden anulada editable por su dirección, contadores con +54 y +7 fijos, anulación en dos escrituras, pantalla en blanco al cargar y mensajes de un ERP inexistente). Además ejecutó 3 de las 5 pruebas en el sitio publicado: la primera línea base real. 9 pruebas de reglas con Node, 35 de pantalla con una base simulada (jsdom) y las 25 de PROP-11 sin regresiones. |
 
+## IA-21 · Dos administradores: Taller y TI (PROP-14)
+**Herramientas:** Claude Code (redacción de la propuesta, implementación y pruebas) · **Fecha:** 09-12-2026 · **Autor:** Manuel Ávalos
+
+| Componente | Detalle |
+|---|---|
+| **Contexto** | PROP-13 dejó un solo administrador que además escribe como técnico. Se necesita dar acceso a la administración de la app a un informático sin darle acceso a los datos de neumáticos. |
+| **Intención** | «hay que hacer dos tipos de admin, admin-TI admin-taller… solo el taller puede modificar reservas o modificar reparaciones… el otro admin es solo informático y no está autorizado a editar nada de neumáticos»; luego «apruebo PROP-14», con entrega el sábado 12-12. |
+| **Restricciones** | Metodología de propuestas; mismo modelo de tres niveles de PROP-13 (pantalla, funciones y RLS); la app publicada sigue funcionando entre la parte 1 del SQL y la publicación; ninguna contraseña en el repositorio. |
+| **Verificación** | **Aporte de la IA no pedido:** advirtió que, si el Admin-TI cambia la contraseña del Admin-Taller, puede entrar con esa cuenta y editar neumáticos; el propietario decidió mantener que ambos administradores cambien todas las contraseñas y el riesgo quedó declarado. También detectó que el script de cuentas habría creado un segundo `admintaller01` (el email interno de la cuenta renombrada sigue siendo el de `admin`). 28 pruebas de pantalla con una base simulada (jsdom), sin regresiones en las 50 de PROP-13 ni en las 35 de PROP-12. Falta la prueba contra la base real tras publicar. |
+
 ---
 
 ## Qué debe saber explicar cada integrante
@@ -251,6 +261,7 @@ La pauta aplica **tolerancia cero**: si un integrante no puede explicar un fragm
 | `src/index.html`, `renderSchedule()` y `renderEditOrder()` | Por qué una ventana tardía exige confirmar el riesgo y dónde queda registrado. |
 | `docs/migraciones/2026-11-14_PROP-11_horas_uso_y_correcciones.sql` | De dónde salen las horas de uso (dato sintético), por qué la vista del tablero ya no usa `SELECT *` sobre los daños y por qué la migración tiene tres partes. |
 | `docs/prueba-usuarios.md`, sección 6 | Qué indicio deja cada hipótesis en la sesión 1, por qué T3 y T4 no eran evaluables y cuál fue la desviación del facilitador que cambió un resultado. |
+| `docs/migraciones/2026-12-09_PROP-14_dos_administradores.sql` | Por qué el permiso se calcula desde el tipo (columna `rol`), por qué `es_admin()` y `puede_escribir()` son funciones distintas, y qué riesgo implica que ambos administradores cambien todas las contraseñas. |
 | `docs/migraciones/2026-12-05_PROP-13_perfiles_y_bloqueo.sql`, `tomar_bloqueo()` y `exigir_bloqueo()` | Por qué el bloqueo vive en la base y no en el navegador, cómo un solo `INSERT … ON CONFLICT … WHERE` evita que dos personas tomen el mismo neumático y por qué la clave pública queda fuera hasta la parte 2. |
 | `src/index.html`, bloque «BLOQUEO DE EDICIÓN POR NEUMÁTICO» (`vigilarEdicion`, `tickEdicion`, `guardarPendiente`) | Qué pasa a los 5 y a los 8 minutos, qué se guarda solo y qué no (emitir, anular y ejecutar nunca), y cómo se cede la edición. |
 | `docs/permisos.md` | La matriz de permisos y en cuál de los 3 niveles (pantalla, servidor, RLS) se aplica cada uno. |
