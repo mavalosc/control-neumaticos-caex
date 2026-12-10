@@ -7,7 +7,7 @@
 - [x] Admin-TI en pantalla: barra «administra la app, pero no edita neumáticos» con «Quitar bloqueo»; despacho y pórtico deshabilitados
 - [x] `scripts/crear-cuentas.mjs` no duplica cuentas renombradas (revisa también los nombres en `perfiles`)
 - [x] Pruebas de pantalla PROP-14: 28 de 28; PROP-13: 50 de 50; PROP-12: 35 de 35
-- [ ] SQL parte 1, publicación, SQL parte 2, cuenta `adminti01` y prueba con la base real
+- [x] SQL parte 1, publicación (PR #22), SQL parte 2, cuenta `adminti01` y prueba en el sitio (Héctor, sin problemas)
 
 ## v0.16 (05-12-2026) · PROP-13 v1.2 (prueba de Héctor)
 - [x] Aviso a despacho declarado como simulado; sin conexión dice que no se avisó

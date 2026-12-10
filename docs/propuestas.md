@@ -31,7 +31,7 @@
 | PROP-11 | Cambios de la app tras la sesión 1 con usuario | **Publicada** (PR #14, 14-11-2026, sin revisión previa de QA) · SQL partes 1 y 2 | v1 | 14-11-2026 | 14-11-2026 |
 | PROP-12 | Avance funcional robustecido (Semana 9) | **Publicada** (PR #17) · SQL partes 1 y 2 ejecutadas y verificadas (04-12-2026) | v2 | 22-11-2026 | 23-11-2026 |
 | PROP-13 | Perfiles de usuario, inicio de sesión y bloqueo de edición (Semana 10) | **Publicada** (PR #18 · SQL partes 1 y 2, 05-12-2026) · v1.2 tras la prueba de Héctor · revisa Héctor | v1.2 | 05-12-2026 | 05-12-2026 |
-| PROP-14 | Dos administradores: Taller y TI | **Aprobada** (09-12-2026) · implementada, falta publicar | v1 | 09-12-2026 | 12-12-2026 |
+| PROP-14 | Dos administradores: Taller y TI | **Publicada** (PR #22 · SQL partes 1 y 2, 09-12-2026) | v1 | 09-12-2026 | 12-12-2026 |
 
 ---
 
@@ -234,9 +234,10 @@
 - **Decisiones del propietario (09-12-2026):** nombres `admintaller01` y `adminti01`; el Admin-TI **sí** puede dar permiso de escritura a otras cuentas; el Admin-TI **no** avisa a despacho ni registra pasadas del pórtico.
 - **Decisión al implementar (09-12-2026):** se planteó impedir que el Admin-TI cambiara la contraseña del Admin-Taller (con ella podría entrar y editar neumáticos). El propietario decidió que **ambos administradores cambian todas las cuentas y contraseñas**; el riesgo queda declarado en `docs/permisos.md` y cada cambio queda en la auditoría. El script de cuentas ahora revisa los nombres de `perfiles` para no duplicar una cuenta renombrada.
 - **Publicación:** (1) SQL parte 1; (2) fusionar el PR; (3) avisar que `admin` pasa a ser `admintaller01` (misma contraseña) y ejecutar la parte 2; (4) `node scripts/crear-cuentas.mjs` para crear `adminti01`; (5) prueba con la base real.
-- **Historial:** 09-12-2026 · pedido del propietario y v1 redactada · aprobada por el propietario («apruebo PROP-14», entrega sábado 12-12-2026) · implementada en la rama `feature/prop-14-dos-admin`.
+- **Historial:** 09-12-2026 · pedido del propietario y v1 redactada · aprobada por el propietario («apruebo PROP-14», entrega sábado 12-12-2026) · implementada en la rama `feature/prop-14-dos-admin` · PR #22 aprobado por Héctor (QA) · SQL parte 1 ejecutada y verificada antes de fusionar · PR fusionado y publicado en Vercel · SQL parte 2 (`admin` pasa a ser `admintaller01`, con registro) · cuenta `adminti01` creada con el script · prueba en el sitio con ambas cuentas hecha por Héctor, sin problemas.
 
 ## Notas de publicación
+- **PR #22 · PROP-14 (09-12-2026):** publicado con el flujo completo: revisión y aprobación de Héctor (QA) antes de fusionar, SQL parte 1 antes y parte 2 después, y prueba en el sitio hecha por Héctor. Este cambio de estado se sube directo a `main` (solo actualiza el registro).
 - **v1.2 de PROP-13 (05-12-2026):** incluye dos correcciones de errores en un cambio aprobado (observador que avisaba a despacho; «Sig ›» del Tablero) junto a los puntos 1 y 2 aprobados por el propietario. Héctor revisa el PR después.
 - **PR de PROP-13 (05-12-2026):** fusionado por el propietario del repositorio **sin la aprobación previa de Héctor (QA)**, por decisión del propietario, para ejecutar la parte 2 del SQL el día de la entrega. Antes de fusionar: parte 1 ejecutada y verificada, 46 cuentas creadas y 22 pruebas contra la base real. Héctor revisa el PR después.
 - **PR #6 (24-10-2026):** fusionado por el propietario del repositorio usando el **bypass** de la protección de `main`, sin la aprobación de un segundo revisor. Queda pendiente que Héctor (QA) deje su revisión en el PR para conservar la evidencia de revisión entre pares.
